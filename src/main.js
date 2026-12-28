@@ -1,12 +1,18 @@
-// Start, Spielschleife und Zustände: Startbild, Fahrt, Pause, Ende
-import * as THREE from '../vendor/three.module.js';
-import { CAMERA, LEVELS, QUALITY, SCORE } from './config.js';
+// Start, Spielschleife, Zustände (Startbild, Fahrt, Pause, Ende) und Regeln für Punkte und Schaden
+import { ATTACKS, DAMAGE, LEVELS, MONEY, POWERUPS, SCORE, VEHICLES, FOOT, PATROL } from './config.js';
 import { Input } from './input.js';
-import { World, sandDust } from './world.js';
+import { View } from './view.js';
+import { World } from './world.js';
 import { Effects } from './effects.js';
-import { Player, showCar } from './player.js';
+import { Player } from './player.js';
 import { Enemies } from './enemies.js';
-import { drive, hitItems, hitSolids, hitVehicles } from './physics.js';
+import { Traffic } from './traffic.js';
+import { People, fling } from './people.js';
+import { Attacks } from './attacks.js';
+import { Pickups } from './pickups.js';
+import { Sound } from './audio.js';
+import { blastPush, clamp, drive, hitItems, hitSolids, hitVehicles, settle } from './physics.js';
+import { rgb } from './models.js';
 import { Ui } from './ui.js';
 import * as save from './save.js';
 
@@ -16,343 +22,393 @@ const testRun = ['seed', 'stufe', 'test'].some((k) => params.has(k)); // zählt 
 
 const ui = new Ui();
 const saved = save.load();
-
-// ---------------------------------------------------------------- Bild
-const renderer = new THREE.WebGLRenderer({ canvas: ui.canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
-const scene = new THREE.Scene();
-scene.background = new THREE.Color('#efad59');
-
-const camera = new THREE.PerspectiveCamera(20, 2, 50, 290);
-const yaw = THREE.MathUtils.degToRad(CAMERA.yaw), tilt = THREE.MathUtils.degToRad(CAMERA.tilt);
-const toCamera = new THREE.Vector3(Math.sin(yaw) * Math.cos(tilt), Math.sin(tilt), Math.cos(yaw) * Math.cos(tilt));
-const screenRight = { x: Math.cos(yaw), z: -Math.sin(yaw) }, screenDown = { x: Math.sin(yaw), z: Math.cos(yaw) };
-
-// Sonne von links oben, Schatten fallen klar nach rechts
-scene.add(new THREE.HemisphereLight('#fff4e2', '#d58a55', 1.6));
-const sun = new THREE.DirectionalLight('#fff0d2', 2.2);
-const sunDir = new THREE.Vector3(-0.62, 1.05, 0.34).normalize();
-sun.castShadow = true;
-const reach = 64;
-Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 10, far: 190 });
-sun.shadow.bias = -0.0006;
-sun.shadow.normalBias = 0.09;
-scene.add(sun, sun.target);
-
-const world = new World(scene);
-const effects = new Effects(scene);
-const player = new Player(scene);
-const enemies = new Enemies(scene);
+const view = new View(ui.canvas), { scene } = view;
+const world = new World(scene), effects = new Effects(scene), player = new Player(scene), enemies = new Enemies(scene);
+const traffic = new Traffic(scene), people = new People(scene), attacks = new Attacks(scene), pickups = new Pickups(scene);
+const sound = new Sound();
 const input = new Input(ui.stage, (x, y) => ui.toStage(x, y));
+const freshRound = () => ({ money: 0, smashed: 0, destroyed: 0, combo: 0, comboLeft: 0, stats: {}, biomes: new Set(), secrets: new Set(), warned: false });
 
-// ---------------------------------------------------------------- Zustand
-const game = {
-  state: 'menu', points: 0, level: 0, time: 0, slow: 1, stop: 0, overFor: 0, reason: '', smashed: 0, destroyed: 0,
+/** Alles, was die einzelnen Teile des Spiels voneinander wissen müssen */
+const g = {
+  state: 'menu', reason: '', points: 0, level: 0, time: 0, slow: 1, stop: 0, overFor: 0, round: freshRound(), cars: [],
+  world, effects, player, enemies, traffic, people, attacks, pickups, sound, view,
+  onScreen: (x, z) => view.onScreen(x, z),
+
+  addPoints(n) {
+    if (g.state !== 'ride') return;
+    g.points += n;
+    while (g.level < LEVELS.length - 1 && g.points >= LEVELS[g.level + 1].from) {
+      g.level++;
+      g.best('stufe', g.level + 1);
+      ui.levelUp(g.level);
+      sound.play('stufe');
+    }
+  },
+  /** Zählt für Missionen */
+  count(stat, n = 1) {
+    if (g.state === 'ride') g.round.stats[stat] = (g.round.stats[stat] || 0) + n;
+  },
+  best(stat, n) {
+    g.round.stats[stat] = Math.max(g.round.stats[stat] || 0, n);
+  },
+  earn(n) {
+    if (g.state !== 'ride') return;
+    g.round.money += n * (player.foot ? 1 : player.car.v.type.money || 1);
+    g.count('muenzen', n);
+    sound.play('muenze');
+  },
+  powered(id) {
+    ui.note(POWERUPS[id].name, POWERUPS[id].color);
+    effects.puff(player.target.x, player.target.z, 5);
+    sound.play('power');
+  },
+  jumped(air) {
+    g.addPoints(SCORE.jump);
+    g.count('spruenge');
+    ui.float(`Sprung +${SCORE.jump}`, player.target.x, 3, player.target.z);
+  },
+  drifted(time) {
+    const n = Math.min(SCORE.driftMax, Math.round(time * SCORE.drift));
+    g.addPoints(n);
+    ui.float(`Drift +${n}`, player.target.x, 3, player.target.z);
+  },
+  scorePatrol(e) {
+    if (g.state !== 'ride') return;
+    const r = g.round, type = VEHICLES[e.kind];
+    r.combo = r.comboLeft > 0 ? Math.min(SCORE.comboMax, r.combo + 1) : 1;
+    r.comboLeft = SCORE.comboTime;
+    r.destroyed++;
+    g.count('zerstoert');
+    if (e.kind === 'panzer') g.count('panzer');
+    g.addPoints(type.points * r.combo);
+    pickups.burst(e.v.x, e.v.z, type.coins);
+    ui.float(`+${type.points}${r.combo > 1 ? ` x${r.combo}` : ''}`, e.v.x, 3, e.v.z, r.combo > 1);
+  },
+  foundSecret(e) {
+    const s = e.v, n = 5 * 64; // Kantenlänge einer Gegend
+    g.round.secrets.add(`${Math.floor(s.x / n)},${Math.floor(s.z / n)}`);
+    e.secret = null;
+    g.count('geheimorte');
+    g.unlock(e.kind);
+  },
+  unlock(kind) {
+    ui.announce(`${VEHICLES[kind].name} gefunden!`, 'Geheimort entdeckt');
+    g.earn(MONEY.secret);
+    sound.play('jubel');
+  },
+  /** Wasser: Autos gehen langsam unter. true, sobald nichts mehr zu sehen ist. */
+  sinking(e, dt) {
+    const v = e.v;
+    if (v.surface !== 'wasser' || v.type.swims || v.air || v.wreck) return void (v.sink = Math.max(0, v.sink - dt));
+    if (!v.sink) {
+      effects.splash(v.x, v.z, 22);
+      sound.play('platsch', near(v.x, v.z));
+    }
+    v.sink += dt;
+    const k = Math.exp(-2.6 * dt);
+    v.vx *= k;
+    v.vz *= k;
+    if (Math.random() < dt * 14) effects.splash(v.x, v.z, 2);
+    return v.sink > FOOT.sink;
+  },
+  /** Einschlag: trifft den Spieler, Verfolger, Verkehr und Zerbrechliches */
+  blast(x, z, radius, damage) {
+    const t = player.target, d = Math.hypot(t.x - x, t.z - z);
+    effects.blast(x, z, radius);
+    effects.kick(clamp(1.1 - d / 45, 0, 1));
+    sound.play('explosion', near(x, z));
+    if (player.foot) {
+      if (d < radius + 0.4 && g.state === 'ride') {
+        const k = clamp(1.2 - d / radius, 0.4, 1);
+        player.hurt(damage * k + 8, g);
+        fling(player.me, ((t.x - x) / (d || 1)) * 9, ((t.z - z) / (d || 1)) * 9, 8, 0.9);
+      }
+    }
+    for (const v of g.cars) {
+      const k = blastPush(v, x, z, radius);
+      if (!k) continue;
+      if (v === player.v) player.hurt(damage * k, g);
+      else if (!v.wreck && enemies.hurt(v.owner, damage * k * DAMAGE.blast)) destroy(v.owner);
+    }
+    for (const p of people.list) {
+      const dx = p.x - x, dz = p.z - z, l = Math.hypot(dx, dz) || 1;
+      if (l < radius + 1) fling(p, (dx / l) * 10, (dz / l) * 10, 8);
+    }
+    const broken = [];
+    world.near('items', x, z, radius, (it) => broken.push(it));
+    for (const it of broken) {
+      world.smash(it);
+      effects.smash({ vx: (it.x - x) * 3, vz: (it.z - z) * 3 }, it);
+    }
+  },
 };
-const look = { x: 0, z: 0 };       // geglättete Vorausschau
-const view = { x: 0, z: 0, width: CAMERA.menuWidth, side: 1 };
-let aspect = 2, seed = 0;
+/** Lautstärke nach Abstand zum Spieler */
+const near = (x, z) => clamp(1.15 - Math.hypot(x - player.target.x, z - player.target.z) / 75, 0, 1);
 
+effects.groundAt = (x, z) => world.surface(x, z);
+world.onBuild = (tile) => {
+  for (const spot of tile.parked) traffic.park(spot);
+  pickups.addTile(tile);
+};
+world.onDrop = (tile) => {
+  traffic.dropTile(tile);
+  pickups.dropTile(tile);
+};
+
+// ---------------------------------------------------------------- Zustände
 function newWorld() {
-  seed = params.has('seed') ? Number(params.get('seed')) || 1 : (Math.random() * 2 ** 31) | 0;
+  const seed = params.has('seed') ? Number(params.get('seed')) || 1 : (Math.random() * 2 ** 31) | 0;
+  world.force = params.get('biom');
   world.reset(seed);
-  effects.clear();
+  for (const part of [effects, traffic, people, attacks, pickups]) part.clear();
   enemies.reset();
+  g.round = freshRound();
   const start = world.start();
+  player.reset(start, { car: params.get('auto') || 'knubbel', figure: 'kalle' });
   world.update(start.x, start.z, 99);
-  player.reset(start);
-  look.x = look.z = 0;
+  g.cars = [player.car.v, ...traffic.list.map((e) => e.v)];
+  view.x = start.x;
+  view.z = start.z;
+  traffic.fill(g);
+  people.populate(g, true);
   input.release();
 }
 
 function toMenu() {
   newWorld();
-  game.state = 'menu';
-  view.width = CAMERA.menuWidth;
-  view.side = 1;
+  g.state = 'menu';
+  view.reset(true);
   ui.menu(saved.best);
 }
 
 function startRide() {
-  const level = Math.min(LEVELS.length, Math.max(1, Number(params.get('stufe')) || 1)) - 1;
-  Object.assign(game, { state: 'ride', points: LEVELS[level].from, level, time: 0, slow: 1, stop: 0, overFor: 0, reason: '', smashed: 0, destroyed: 0 });
+  const level = clamp(Number(params.get('stufe')) || 1, 1, LEVELS.length) - 1;
+  Object.assign(g, { state: 'ride', points: LEVELS[level].from, level, time: 0, slow: 1, stop: 0, overFor: 0, reason: '' });
+  g.best('stufe', level + 1);
   ui.ride(level);
 }
 
 function restart() {
   newWorld();
-  view.width = CAMERA.width * 0.8;
-  view.side = 0;
+  view.reset(false);
   startRide();
 }
 
 function endRide(reason) {
-  game.state = 'over';
-  game.reason = reason;
-  game.overFor = 0;
-  const points = Math.floor(game.points);
-  const record = !testRun && points > saved.best;
+  const points = Math.floor(g.points), record = !testRun && points > saved.best;
+  Object.assign(g, { state: 'over', reason, overFor: 0 });
+  player.lift = 0;
   if (!testRun) {
     saved.rounds++;
     if (record) saved.best = points;
     save.store(saved);
   }
   if (reason === 'schrott') {
-    player.explode(effects);
-    game.slow = 0.35;
+    player.explode(g);
+    g.slow = 0.35;
     navigator.vibrate?.(180);
+  } else {
+    if (reason === 'ausgeknockt') player.me.dazed = 1e9;
+    sound.play('ende');
   }
-  ui.over({ reason, points, best: saved.best, record, level: game.level, destroyed: game.destroyed });
+  ui.over({ reason, points, best: saved.best, record, level: g.level, destroyed: g.round.destroyed, money: Math.floor(g.round.money) });
 }
 
 function pause() {
-  if (game.state !== 'ride') return;
-  game.state = 'pause';
+  if (g.state !== 'ride') return;
+  g.state = 'pause';
   input.release();
   ui.pause(true);
 }
 function resume() {
-  if (game.state !== 'pause') return;
-  game.state = 'ride';
+  if (g.state !== 'pause') return;
+  g.state = 'ride';
   input.release();
   ui.pause(false);
 }
 
+let doorAsked = false;
 input.onTap = () => {
-  if (game.state === 'menu') startRide();
-  else if (game.state === 'over' && game.overFor > 1.1) restart();
+  if (g.state === 'menu') startRide();
+  else if (g.state === 'over' && g.overFor > 1.1) restart();
 };
 input.onKey = (code) => {
-  if (code === 'KeyP' || code === 'Escape') return game.state === 'pause' ? resume() : pause();
-  if (game.state === 'pause') return void ((code === 'Enter' || code === 'Space') && resume());
+  if (code === 'KeyP' || code === 'Escape') return g.state === 'pause' ? resume() : pause();
+  if (g.state === 'pause') return void ((code === 'Enter' || code === 'Space') && resume());
+  if (code === 'KeyE') return void (doorAsked = g.state === 'ride');
   input.onTap();
 };
+ui.onDoor = () => (doorAsked = g.state === 'ride');
 ui.onPause = pause;
 ui.onResume = resume;
 ui.onRestart = restart;
 document.addEventListener('visibilitychange', () => document.hidden && pause());
 
-// ---------------------------------------------------------------- Rechnen
-function addPoints(n) {
-  game.points += n;
-  while (game.level < LEVELS.length - 1 && game.points >= LEVELS[game.level + 1].from) {
-    game.level++;
-    ui.levelUp(game.level);
-  }
-}
-
-function onScreen(x, z) {
-  const dx = x - view.x, dz = z - view.z;
-  const sx = Math.abs(dx * screenRight.x + dz * screenRight.z), sy = Math.abs(dx * screenDown.x + dz * screenDown.z) * Math.sin(tilt);
-  return sx < CAMERA.width / 2 + 7 && sy < Math.min(CAMERA.maxHalfHeight, CAMERA.width / 2 / aspect) * 1.2 + 7;
-}
-
-const patrolOf = (v) => enemies.list.find((p) => p.v === v);
-
-function destroyPatrol(p) {
-  const { x, z } = p.v;
-  const mine = enemies.destroy(p, player, effects);
-  effects.kick(Math.max(0, 0.8 - Math.hypot(x - player.v.x, z - player.v.z) / 60));
-  if (mine && game.state === 'ride') {
-    game.destroyed++;
-    addPoints(SCORE.patrol);
-    ui.float(`+${SCORE.patrol}`, x, 3, z);
-  }
+// ---------------------------------------------------------------- Zusammenstöße
+function destroy(e) {
+  const { x, z } = e.v, mine = enemies.destroy(e, g);
+  effects.kick(Math.max(0, 0.8 - Math.hypot(x - player.target.x, z - player.target.z) / 60));
+  sound.play('explosion', near(x, z));
+  if (mine && e.role === 'verfolger') g.scorePatrol(e);
 }
 
 const events = {
   wall(v, speed, x, z) {
     if (v === player.v) {
-      player.wall(speed, x, z, effects);
+      player.wall(speed, x, z, g);
       if (speed > 9) {
-        game.stop = Math.max(game.stop, 0.05);
+        g.stop = Math.max(g.stop, 0.05);
         navigator.vibrate?.(Math.min(90, speed * 4));
       }
       return;
     }
-    const p = patrolOf(v);
-    if (p && !v.wreck && enemies.wall(p, speed, x, z, effects)) destroyPatrol(p);
+    if (!v.wreck && enemies.wall(v.owner, speed, x, z, g)) destroy(v.owner);
   },
   smash(v, item) {
     world.smash(item);
     effects.smash(v, item);
-    if (v !== player.v || game.state !== 'ride') return;
-    game.smashed++;
-    addPoints(SCORE.smash);
+    if (v !== player.v || g.state !== 'ride') return;
+    g.round.smashed++;
+    g.count('zerbrochen');
+    g.addPoints(SCORE.smash);
     effects.kick(0.16);
+    sound.play('knack');
   },
   bump(a, b, speed, x, z) {
-    const mine = a === player.v;
-    const pa = mine ? null : patrolOf(a), pb = patrolOf(b);
+    const mine = a === player.v ? b : b === player.v ? a : null;
     if (mine) {
-      enemies.bumped(pb);
-      if (!b.wreck) {
-        player.ram(speed, x, z, effects);
+      mine.owner.touched = SCORE.patrolCredit;
+      if (!mine.wreck) {
+        player.ram(speed, x, z, g, clamp(Math.sqrt(mine.type.mass / player.v.type.mass), 0.55, 1.6));
         if (speed > 5) navigator.vibrate?.(30);
       }
-    } else if (speed > 5) effects.crunch(x, z, speed * 0.6, sandDust[0]);
-    for (const p of [pa, pb]) {
-      if (!p || p.v.wreck || p.ramPause > 0) continue;
-      p.ramPause = 0.4;
-      if (speed > 4) p.stunned = 0.7;
-      if (enemies.hurt(p, Math.max(0, speed - 5) * 1.7)) destroyPatrol(p);
+    } else if (speed > 5) {
+      effects.crunch(x, z, speed * 0.6, rgb('#ffe3b0'));
+      sound.play('crash', near(x, z) * 0.5);
+    }
+    for (const [v, other] of [[a, b], [b, a]]) {
+      const e = v.owner;
+      if (v === player.v || v.wreck || e.ramPause > 0) continue;
+      e.ramPause = 0.4;
+      if (speed > 4) e.stunned = PATROL.stunned;
+      traffic.bumped(e, speed);
+      // Wer schwerer ist, teilt mehr aus
+      if (enemies.hurt(e, Math.max(0, speed - 5) * DAMAGE.patrolRam * clamp(Math.sqrt(other.type.mass / v.type.mass), 0.5, 2.2))) destroy(e);
     }
   },
 };
 
-function step(dt, steering) {
-  const v = player.v, all = [v, ...enemies.list.map((p) => p.v)];
-  for (const c of all) (c.px = c.x), (c.pz = c.z), (c.ph = c.h), (c.py = c.y);
-  game.time += dt;
-
-  if (game.state === 'menu') {
-    // Der Motor läuft schon warm
-    if (Math.random() < dt * 5) effects.smoke(v.x - Math.sin(v.h) * 2.1 + 0.4, 0.45, v.z - Math.cos(v.h) * 2.1, -Math.sin(v.h) * 6, -Math.cos(v.h) * 6);
-    return;
-  }
-  if (game.state === 'over') {
-    game.overFor += dt / game.slow;
-    if (game.reason === 'geschnappt') drive(v, 0, Math.abs(v.forward) > 0.5, dt);
-    v.engine = 0;
-    for (const p of enemies.list) p.stunned = 1;
-  } else {
-    player.step(steering || input.read(dt), world, effects, dt);
-    if (player.moving) addPoints(SCORE.perSecond * dt);
-  }
-  enemies.step(player, world, effects, game.level, onScreen, dt);
-
-  const cars = [v, ...enemies.list.map((p) => p.v)];
-  for (const c of cars) {
-    if (c === v && !player.car.root.visible) continue;
-    hitSolids(c, world, events.wall);
-    hitItems(c, world, events.smash);
+const idle = (v) => Math.abs(v.vx) + Math.abs(v.vz) + Math.abs(v.w) < 0.05;
+function collide() {
+  const cars = g.cars, px = player.target.x, pz = player.target.z;
+  for (const v of cars) {
+    if (idle(v)) continue;
+    hitSolids(v, world, events.wall);
+    hitItems(v, world, events.smash);
   }
   for (let i = 0; i < cars.length; i++) {
-    if (i === 0 && !player.car.root.visible) continue;
-    for (let k = i + 1; k < cars.length; k++) hitVehicles(cars[i], cars[k], events.bump);
+    const a = cars[i], still = idle(a);
+    if (Math.abs(a.x - px) > 100 || Math.abs(a.z - pz) > 100) continue;
+    for (let k = i + 1; k < cars.length; k++) if (!still || !idle(cars[k])) hitVehicles(a, cars[k], events.bump);
   }
+}
 
-  if (game.state === 'ride') {
-    if (v.hp <= 0) endRide('schrott');
-    else if (player.checkBust(enemies.list, dt)) endRide('geschnappt');
+// ---------------------------------------------------------------- Ein Rechenschritt
+function listCars() {
+  const cars = g.cars;
+  cars.length = 0;
+  if (!player.foot && !player.car.v.hidden) cars.push(player.car.v);
+  for (const e of enemies.list) cars.push(e.v);
+  for (const e of traffic.list) cars.push(e.v);
+}
+
+function step(dt, steering) {
+  listCars();
+  for (const c of g.cars) (c.px = c.x), (c.pz = c.z), (c.ph = c.h), (c.py = c.y);
+  g.time += dt;
+  const r = g.round;
+
+  if (g.state === 'menu' || g.state === 'garage') {
+    // Der Motor läuft schon warm
+    const v = player.car.v, back = v.type.length / 2 + 0.2;
+    if (g.state === 'menu' && Math.random() < dt * 5) effects.smoke(v.x - Math.sin(v.h) * back + 0.4, 0.45, v.z - Math.cos(v.h) * back, -Math.sin(v.h) * 6, -Math.cos(v.h) * 6);
+  } else if (g.state === 'over') {
+    g.overFor += dt / g.slow;
+    if (player.foot) player.walk({ steer: 0, brake: true }, g, dt);
+    else if (!player.car.v.hidden) {
+      const v = player.car.v;
+      v.engine = 0;
+      drive(v, 0, Math.abs(v.forward) > 0.5, dt);
+      settle(v, world, dt);
+    }
+    player.aim();
+    for (const e of enemies.list) e.stunned = 1;
+  } else {
+    if (doorAsked) player.door(g);
+    player.step(steering || input.read(dt), g, dt);
+    const t = player.target;
+    if (player.moving) g.addPoints(SCORE.perSecond * dt);
+    if (!t.foot) g.count('km', (t.speed * dt) / 1000);
+    r.comboLeft -= dt;
+    r.biomes.add(world.biomeAt(t.x, t.z));
+    g.best('biome', r.biomes.size);
+    if (!r.warned && !t.foot && player.health < DAMAGE.smokeBelow) {
+      r.warned = true;
+      ui.note('Auto qualmt! Steig um.', '#ff7a2f');
+    }
+    if (player.foot || player.health > 0.6) r.warned = false;
+  }
+  doorAsked = false;
+
+  if (g.state !== 'menu' && g.state !== 'garage') {
+    enemies.step(g, dt);
+    attacks.step(dt);
+  }
+  traffic.step(g, dt);
+  people.step(g, dt);
+  pickups.step(g, dt);
+  listCars();
+  collide();
+
+  if (g.state === 'ride') {
+    if (player.foot ? player.hearts <= 0 : player.car.v.hp <= 0) endRide(player.foot ? 'ausgeknockt' : 'schrott');
+    else if (player.checkBust(g, dt)) endRide('geschnappt');
   }
 }
 
 // ---------------------------------------------------------------- Darstellen
-function hiddenBehind(x, z) {
-  // Liegt zwischen Auto und Kamera ein Haus oder großer Felsen?
-  let hidden = false;
-  world.near('solids', x + screenDown.x * 5, z + screenDown.z * 5, 6, (s) => {
-    if (hidden || s.top < 2.4) return;
-    for (let d = 1.5; d < 9 && !hidden; d += 0.9) {
-      if (1 + d * Math.tan(tilt) > s.top) break;
-      const dx = x + screenDown.x * d - s.x, dz = z + screenDown.z * d - s.z;
-      hidden = Math.abs(dx * s.cos - dz * s.sin) < s.hw && Math.abs(dx * s.sin + dz * s.cos) < s.hd;
-    }
-  });
-  return hidden;
-}
-
-function fitCamera(width) {
-  const half = Math.min(CAMERA.maxHalfHeight * (width / CAMERA.width), width / 2 / aspect);
-  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(half / CAMERA.distance));
-  camera.aspect = aspect;
-  camera.updateProjectionMatrix();
-}
-
-const spot = new THREE.Vector3();
 function draw(alpha, dt) {
-  const v = player.v;
-  const at = showCar(player.car, v, alpha, dt, game.time);
-  enemies.render(alpha, dt, game.time);
-
-  // Kamera: folgt dem Auto genau und schaut weich voraus
-  const riding = game.state !== 'menu';
-  const ease = 1 - Math.exp(-CAMERA.lookEase * dt);
-  look.x += ((riding ? v.vx * CAMERA.lookAhead : 0) - look.x) * ease;
-  look.z += ((riding ? v.vz * CAMERA.lookAhead : 0) - look.z) * ease;
-  const zoom = 1 - Math.exp(-3.2 * dt);
-  view.width += ((riding ? CAMERA.width : CAMERA.menuWidth) - view.width) * zoom;
-  view.side += ((riding ? 0 : 1) - view.side) * zoom;
-  const shift = view.side * CAMERA.menuWidth * 0.2; // im Startbild steht das Auto rechts vom Titel
-  view.x = at.x + look.x - screenRight.x * shift;
-  view.z = at.z + look.z - screenRight.z * shift;
-  fitCamera(view.width);
-
-  const s = effects.shake * effects.shake * 1.3, t = performance.now() / 1000;
-  const jx = Math.sin(t * 71) * s, jz = Math.sin(t * 83 + 2) * s;
-  camera.position.set(view.x + jx, 0, view.z + jz).addScaledVector(toCamera, CAMERA.distance);
-  camera.lookAt(view.x + jx, 0, view.z + jz);
-
-  // Schatten nur rund um das Bild, in festen Rasterschritten, damit nichts flimmert
-  const grid = 2;
-  sun.target.position.set(Math.round(view.x / grid) * grid, 0, Math.round(view.z / grid) * grid);
-  sun.position.copy(sun.target.position).addScaledVector(sunDir, 100);
-
-  const hidden = player.car.root.visible && riding && hiddenBehind(at.x, at.z);
-  player.arrow.visible = hidden;
-  if (hidden) {
-    player.arrow.position.set(at.x, 3.4 + Math.sin(t * 7) * 0.35, at.z);
-    player.arrow.rotation.y = yaw;
-  }
-
-  renderer.render(scene, camera);
-  effects.tracks.flushed();
+  const at = player.render(alpha, dt, g.time);
+  enemies.render(g, alpha, dt, g.time);
+  traffic.render(alpha, dt, g.time);
+  people.render(alpha, g.time);
+  attacks.render(g.time);
+  pickups.render(g.time);
+  view.render(g, at, dt);
 }
 
-ui.project = (x, y, z) => {
-  spot.set(x, y, z).project(camera);
-  return { x: (spot.x + 1) / 2, y: (1 - spot.y) / 2 };
-};
-
-// ---------------------------------------------------------------- Leistung
-let quality = 0;
-const pace = { sum: 0, n: 0 };
-function applyQuality() {
-  const q = QUALITY.steps[quality];
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, q.pixelRatio));
-  renderer.setSize(ui.width, ui.height, false);
-  sun.castShadow = q.shadow > 0;
-  if (q.shadow && sun.shadow.mapSize.x !== q.shadow) {
-    sun.shadow.mapSize.set(q.shadow, q.shadow);
-    sun.shadow.map?.dispose();
-    sun.shadow.map = null;
-  }
-}
-function watchPace(real) {
-  if (game.state !== 'ride' || real > 0.09) return;
-  pace.sum += real;
-  if (++pace.n < QUALITY.frames) return;
-  if (pace.sum / pace.n > QUALITY.slowFrame && quality < QUALITY.steps.length - 1 && !testRun) {
-    quality++;
-    applyQuality();
-  }
-  pace.sum = pace.n = 0;
-}
-
+ui.project = (x, y, z) => view.project(x, y, z);
 ui.onResize = (w, h) => {
-  aspect = w / h;
-  applyQuality();
-  if (player.v) draw(1, 0);
+  view.resize(w, h);
+  if (player.car) draw(1, 0);
 };
 
-// ---------------------------------------------------------------- Schleife
 let last = 0, rest = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  const real = Math.min(0.1, Math.max(0, (now - last) / 1000));
+  const real = clamp((now - last) / 1000, 0, 0.1);
   last = now;
-  if (game.state === 'pause') return;
-  watchPace(real);
+  if (g.state === 'pause') return;
+  if (g.state === 'ride' && !testRun) view.watch(real);
 
   let run = real;
-  if (game.stop > 0) {       // winziger Stillstand bei harten Treffern
-    game.stop -= real;
+  if (g.stop > 0) {       // winziger Stillstand bei harten Treffern
+    g.stop -= real;
     run = real * 0.08;
   }
-  if (game.state === 'over') game.slow = Math.min(1, game.slow + real * 0.5);
-  run *= game.state === 'over' ? game.slow : 1;
+  if (g.state === 'over') g.slow = Math.min(1, g.slow + real * 0.5);
+  run *= g.state === 'over' ? g.slow : 1;
   rest += run;
   let n = 0;
   while (rest >= STEP && n++ < 7) {
@@ -361,9 +417,9 @@ function frame(now) {
   }
   if (n >= 7) rest = 0;
   effects.update(run);
-  world.update(player.v.x + look.x, player.v.z + look.z, 1);
+  world.update(player.target.x + view.look.x, player.target.z + view.look.z, 1);
   draw(rest / STEP, real);
-  ui.update(game, player, enemies.active, real);
+  ui.update(g, real);
 }
 
 toMenu();
@@ -375,19 +431,21 @@ requestAnimationFrame((now) => {
 });
 
 if (testRun) {
-  // Nur für Tests: Runden ohne Bild durchrechnen
-  window.rowdy = {
-    game, player, enemies, world, effects, view, renderer, startRide, restart, input,
+  // Nur für Tests: Runden ohne Bild durchrechnen. bot(g, Zeit) liefert { steer, brake, door }
+  window.rowdy = Object.assign(g, {
+    input, ui, startRide, restart, step,
     simulate(seconds, bot) {
       const n = Math.round(seconds / STEP);
-      for (let i = 0; i < n && game.state === 'ride'; i++) {
-        step(STEP, bot ? bot(player.v, enemies.list, world, game, i * STEP) : { steer: 0, brake: false });
+      for (let i = 0; i < n && g.state === 'ride'; i++) {
+        const s = bot ? bot(g, i * STEP) : { steer: 0, brake: false };
+        doorAsked = !!s.door;
+        step(STEP, s);
         effects.update(STEP);
-        world.update(player.v.x, player.v.z, 1);
-        view.x = player.v.x;
-        view.z = player.v.z;
+        world.update(player.target.x, player.target.z, 1);
+        view.x = player.target.x;
+        view.z = player.target.z;
       }
-      return { state: game.state, reason: game.reason, points: Math.floor(game.points), hp: player.v.hp, time: player.time, level: game.level + 1 };
+      return { state: g.state, reason: g.reason, points: Math.floor(g.points), hp: player.car.v.hp, time: player.time, level: g.level + 1, money: g.round.money };
     },
-  };
+  });
 }

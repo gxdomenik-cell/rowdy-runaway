@@ -2,10 +2,13 @@
 import * as THREE from '../vendor/three.module.js';
 import { EFFECTS } from './config.js';
 import { rgb } from './models.js';
-import { sandDust, trackColors } from './world.js';
+import { DUST, TRACK } from './biomes.js';
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+const dust = Object.fromEntries(Object.entries(DUST).map(([k, c]) => [k, c.map(rgb)]));
+const track = Object.fromEntries(Object.entries(TRACK).map(([k, c]) => [k, rgb(c)]));
 
 /** Fester Vorrat fliegender Würfel */
 class Cubes {
@@ -155,6 +158,7 @@ const SMOKE = ['#6f6673', '#575060', '#857b86'].map(rgb), SMOKE_END = rgb('#a79b
 const FIRE = ['#fff2b0', '#ffc933', '#ff8a2a', '#ff4f3a'].map((c) => rgb(c).map((v) => v * 1.6));
 const FIRE_END = rgb('#5a3b44');
 const SPARK = rgb('#ffe9a0').map((v) => v * 1.8);
+const WATER = ['#e6f8ff', '#9fdcf5', '#5cbce6'].map(rgb);
 
 export class Effects {
   constructor(scene) {
@@ -162,18 +166,26 @@ export class Effects {
     this.debris = new Cubes(scene, EFFECTS.debrisMax, true);
     this.tracks = new Tracks(scene);
     this.shake = 0;
+    this.jets = [];                  // Wasser aus umgefahrenen Hydranten
+    this.groundAt = () => 'sand';    // wird mit der Welt verbunden
   }
 
   clear() {
     this.dust.clear();
     this.debris.clear();
     this.tracks.clear();
+    this.jets.length = 0;
     this.shake = 0;
   }
 
   update(dt) {
     this.dust.update(dt);
     this.debris.update(dt);
+    for (let i = this.jets.length - 1; i >= 0; i--) {
+      const j = this.jets[i];
+      if ((j.left -= dt) < 0) this.jets.splice(i, 1);
+      for (j.debt += dt * 26; j.debt > 1; j.debt--) this.dust.add({ x: j.x, y: 0.4, z: j.z, vx: rnd(-1.6, 1.6), vy: rnd(9, 13), vz: rnd(-1.6, 1.6), w: rnd(0.3, 0.6), gravity: 20, life: rnd(0.8, 1.2), color: pick(WATER) });
+    }
     this.shake = Math.max(0, this.shake - dt * (1.6 + this.shake * 2.5));
   }
 
@@ -184,8 +196,8 @@ export class Effects {
   /** Staubfahne und Reifenspuren eines Autos. Einmal pro Rechenschritt. */
   trail(v, dt, rate) {
     const fx = Math.sin(v.h), fz = Math.cos(v.h), pace = Math.hypot(v.vx, v.vz);
-    const off = v.surface === 'sand', slide = Math.abs(v.slide);
-    const skid = slide > 5.5 || (v.braking && v.forward > 6);
+    const kick = dust[v.surface], off = !!kick && !v.air, slide = v.air ? 0 : Math.abs(v.slide);
+    const skid = slide > 5.5 || (v.braking && v.forward > 6 && !v.air);
     v.dustDebt = (v.dustDebt || 0) + dt * rate * (off ? Math.min(1.25, pace / 18) : skid ? 0.3 : 0);
     while (v.dustDebt > 1) {
       v.dustDebt--;
@@ -194,22 +206,49 @@ export class Effects {
         x: v.x + fx * back - fz * s * 0.8 + rnd(-0.3, 0.3), y: rnd(0.15, 0.5), z: v.z + fz * back + fx * s * 0.8 + rnd(-0.3, 0.3),
         vx: v.vx * 0.16 + rnd(-1.3, 1.3) + fz * s, vy: rnd(1.1, 2.7), vz: v.vz * 0.16 + rnd(-1.3, 1.3) - fx * s,
         w: size, grow: 0.28, drag: 1.5, life: off ? EFFECTS.dustLife * rnd(0.7, 1.15) : rnd(0.4, 0.75),
-        ry: Math.random() * 3, sy: rnd(-1.5, 1.5), color: off ? pick(sandDust) : pick(SMOKE), to: off ? sandDust[2] : SMOKE_END,
+        ry: Math.random() * 3, sy: rnd(-1.5, 1.5), color: off ? pick(kick) : pick(SMOKE), to: off ? kick[2] : SMOKE_END,
       });
     }
 
     // Spuren der Hinterräder
-    const draw = (off && pace > 3) || skid;
+    const draw = !!track[v.surface] && !v.air && ((off && pace > 3) || skid);
     for (const s of [-1, 1]) {
       const x = v.x - fx * v.type.length * 0.31 - fz * s * 0.8, z = v.z - fz * v.type.length * 0.31 + fx * s * 0.8;
       const k = s < 0 ? 'trackL' : 'trackR', last = v[k];
       if (!draw) v[k] = null;
       else if (!last) v[k] = { x, z };
       else if (Math.hypot(x - last.x, z - last.z) > 0.75) {
-        this.tracks.add(last.x, last.z, x, z, 0.36, trackColors[v.surface]);
+        this.tracks.add(last.x, last.z, x, z, 0.36, track[v.surface]);
         last.x = x;
         last.z = z;
       }
+    }
+  }
+
+  /** Flammen aus dem Auspuff beim Turbo */
+  flame(v) {
+    const b = -v.type.length * 0.5, x = v.x + Math.sin(v.h) * b, z = v.z + Math.cos(v.h) * b;
+    for (const s of [-0.5, 0.5]) this.dust.add({ x: x + Math.cos(v.h) * s, y: v.y + 0.5, z: z - Math.sin(v.h) * s, vx: v.vx * 0.45, vy: rnd(0, 1.5), vz: v.vz * 0.45, w: rnd(0.4, 0.8), grow: 0.1, life: rnd(0.16, 0.3), ry: Math.random() * 3, color: pick(FIRE), to: FIRE[3] });
+  }
+
+  splash(x, z, n) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.3, s = rnd(1, 2 + n * 0.12);
+      this.dust.add({ x: x + Math.cos(a) * 0.5, y: 0.1, z: z + Math.sin(a) * 0.5, vx: Math.cos(a) * s, vy: rnd(3, 4 + n * 0.16), vz: Math.sin(a) * s, w: rnd(0.25, 0.3 + n * 0.016), gravity: 18, life: rnd(0.5, 0.9), color: pick(WATER) });
+    }
+  }
+
+  muzzle(x, y, z) {
+    for (let i = 0; i < 9; i++) this.dust.add({ x, y, z, vx: rnd(-5, 5), vy: rnd(-1, 4), vz: rnd(-5, 5), w: rnd(0.5, 1.2), grow: 0.2, drag: 4, life: rnd(0.2, 0.5), color: pick(FIRE), to: SMOKE_END });
+  }
+
+  /** Einschlag: Feuerball und eine Staubwelle am Boden */
+  blast(x, z, radius) {
+    this.explode(x, z, 0, 0, SMOKE[1]);
+    const c = dust[this.groundAt(x, z)] || SMOKE;
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * 6.28;
+      this.dust.add({ x, y: 0.4, z, vx: Math.cos(a) * radius * 4.4, vy: 1.4, vz: Math.sin(a) * radius * 4.4, w: rnd(0.8, 1.4), grow: 0.2, drag: 4, life: rnd(0.4, 0.7), color: pick(c) });
     }
   }
 
@@ -231,11 +270,13 @@ export class Effects {
       }
     }
     this.puff(item.x, item.z, 3);
+    if (item.fountain) this.jets.push({ x: item.x, z: item.z, left: 7, debt: 0 });
   }
 
-  puff(x, z, n) {
+  puff(x, z, n, size = 1) {
+    const colors = dust[this.groundAt(x, z)] || SMOKE;
     for (let i = 0; i < n; i++) {
-      this.dust.add({ x: x + rnd(-0.5, 0.5), y: 0.4, z: z + rnd(-0.5, 0.5), vx: rnd(-3, 3), vy: rnd(1, 3), vz: rnd(-3, 3), w: rnd(0.5, 0.95), grow: 0.25, drag: 2.5, life: rnd(0.5, 0.9), color: pick(sandDust) });
+      this.dust.add({ x: x + rnd(-0.5, 0.5), y: 0.4, z: z + rnd(-0.5, 0.5), vx: rnd(-3, 3), vy: rnd(1, 3), vz: rnd(-3, 3), w: rnd(0.5, 0.95) * size, grow: 0.25, drag: 2.5, life: rnd(0.5, 0.9), color: pick(colors) });
     }
   }
 

@@ -36,15 +36,22 @@ sw.js
 vendor/three.module.js
 fonts/             Schriften (Bungee, Rubik), liegen im Repository
 tests/probefahrt.mjs  automatische Probefahrt, vor jedem Push laufen lassen
-src/main.js        Start, Spielschleife, Zustände (Menü, Fahrt, Pause, Ende)
+src/main.js        Start, Spielschleife, Zustände (Menü, Fahrt, Pause, Ende), Punkte und Schaden
+src/view.js        Kamera, Licht, Schatten, Bildqualität
 src/config.js      ALLE Zahlen zum Einstellen: Stufen, Tempo, Preise, Punkte
 src/input.js       Touch und Tastatur
-src/world.js       Zufallswelt aus Kacheln, Biome, Hindernisse
-src/models.js      Klötzchen-Modelle für Fahrzeuge, Figuren, Gebäude
+src/world.js       Zufallswelt aus Kacheln: Straßen, Wasser, Laden und Entfernen
+src/biomes.js      Die vier Gegenden: Farben und was dort steht
+src/props.js       Klötzchen-Modelle für Häuser, Bäume, Zäune, Schanzen, Geheimorte
+src/models.js      Klötzchen-Modelle für Fahrzeuge, Hubschrauber, Ufos und Figuren
 src/physics.js     Fahrverhalten, Zusammenstöße, Sprünge
 src/player.js      Auto, zu Fuß, Ein- und Aussteigen, Schwimmen
-src/enemies.js     Verfolger und ihr Verhalten
+src/enemies.js     Verfolger und ihr Verhalten, Straßensperren
+src/attacks.js     Rot markierte Einschläge
+src/people.js      Polizisten und Passanten zu Fuß
+src/pickups.js     Münzen und Power-ups
 src/traffic.js     Normaler Verkehr und geparkte Autos
+src/minimap.js     Minikarte
 src/effects.js     Staub, Trümmer, Explosionen, Reifenspuren
 src/audio.js       Motor, Sirenen, Crashs, Musik
 src/ui.js          Anzeige, Menüs, Garage, Missionen
@@ -191,10 +198,10 @@ Motor (Tonhöhe nach Tempo), Sirenen (Lautstärke nach Abstand), Crashs, Explosi
 
 ## Stand
 
-- [ ] Etappe 1: Fahrgefühl. Gebaut (Version 0.1.0, Biom Wüste, der Geschnappt-Balken ist schon dabei), wartet auf die Rückmeldung der Nutzerin zum Fahren
-- [ ] Etappe 2: Jagd
-- [ ] Etappe 3: Zu Fuß
-- [ ] Etappe 4: Welt
+- [ ] Etappe 1: Fahrgefühl. Gebaut, die Rückmeldung der Nutzerin zum Fahren steht noch aus (sie wollte trotzdem alles fertig gebaut haben)
+- [x] Etappe 2: Jagd
+- [x] Etappe 3: Zu Fuß
+- [x] Etappe 4: Welt
 - [ ] Etappe 5: Sammeln
 - [ ] Etappe 6: Ton und Feinschliff
 - [ ] Etappe 7: Veröffentlichen

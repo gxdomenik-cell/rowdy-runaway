@@ -1,5 +1,5 @@
 // Fahrverhalten und Zusammenstöße. Kennt keine Darstellung, nur Zahlen.
-import { DRIVE, SURFACES, VEHICLES } from './config.js';
+import { DRIVE, SURFACES, UPGRADES, VEHICLES } from './config.js';
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const angleDiff = (a, b) => {
@@ -10,30 +10,47 @@ export const angleDiff = (a, b) => {
 };
 
 /** Neues Fahrzeug. h ist die Fahrtrichtung: 0 zeigt nach +z, größer heißt weiter nach links gedreht. */
-export function makeVehicle(kind, x, z, h, speed = 0) {
-  const type = VEHICLES[kind];
+export function makeVehicle(kind, x, z, h, speed = 0, upgrades = null) {
+  const type = { ...VEHICLES[kind] };
+  if (upgrades) {
+    for (const [part, step] of Object.entries(upgrades)) {
+      const { name, ...gains } = UPGRADES[part];
+      for (const k in gains) type[k] *= 1 + gains[k] * step;
+    }
+  }
+  const r = type.width / 2, arm = type.length / 2 - r;
+  const n = Math.max(3, Math.ceil((arm * 2) / (r * 1.5)) + 1);
   return {
     kind, type, x, z, h,
     vx: Math.sin(h) * speed, vz: Math.cos(h) * speed, w: 0,
-    steer: 0, hp: type.hp, boost: 1, engine: 1, wreck: false,
-    surface: 'road', forward: speed, slide: 0, accel: 0, braking: false,
-    y: 0, vy: 0, touching: 0,
+    steer: 0, hp: type.hp, boost: 1, engine: 1, wreck: false, hidden: false,
+    surface: 'road', forward: speed, slide: 0, accel: 0, braking: false, touching: 0,
+    y: 0, vy: 0, air: false, airTime: 0, lift: 0, slope: 0, sink: 0,
     px: x, pz: z, ph: h, py: 0,
-    r: type.width / 2, arm: type.length / 2 - type.width / 2,
+    r, arm, spots: Array.from({ length: n }, (_, i) => arm * (1 - (2 * i) / (n - 1))),
     // Trägheit etwas größer als bei einem echten Quader, damit Treffer das Auto nicht kreiseln lassen
     inertia: (type.mass * (type.length ** 2 + type.width ** 2)) / 12 * 1.9,
   };
 }
 
+const NONE = {};
 /** Ein Rechenschritt Fahren. steer: -1 rechts bis 1 links */
 export function drive(v, steer, brake, dt) {
-  const t = v.type, s = SURFACES[v.surface];
+  if (v.air) {
+    // In der Luft wirkt weder Gas noch Lenkrad
+    v.x += v.vx * dt;
+    v.z += v.vz * dt;
+    v.h += v.w * dt * 0.35;
+    v.accel = 0;
+    return;
+  }
+  const t = v.type, s = SURFACES[v.surface], extra = (t.terrain && t.terrain[v.surface]) || NONE;
   const rate = steer === 0 || steer * v.steer < 0 ? DRIVE.steerOut : DRIVE.steerIn;
   v.steer += clamp(steer - v.steer, -rate * dt, rate * dt);
 
   let fx = Math.sin(v.h), fz = Math.cos(v.h);
   let f = v.vx * fx + v.vz * fz;
-  const top = t.speed * s.speed * v.boost;
+  const top = t.speed * s.speed * (extra.speed || 1) * v.boost;
   const before = f;
 
   // Drehen
@@ -56,7 +73,7 @@ export function drive(v, steer, brake, dt) {
 
   // Seitlicher Halt: Das Auto rutscht und fängt sich
   const loss = 1 - DRIVE.slideGripLoss * Math.abs(v.steer) * clamp(pace / t.speed, 0, 1);
-  const grip = t.grip * s.grip * loss * (brake && f > 4 ? DRIVE.brakeGrip : 1);
+  const grip = t.grip * s.grip * (extra.grip || 1) * loss * (brake && f > 4 ? DRIVE.brakeGrip : 1);
   const kept = side * Math.exp(-grip * dt);
   if (f > 0 && !brake) f = Math.sqrt(f * f + (side * side - kept * kept) * DRIVE.slideKeep);
   side = kept;
@@ -67,7 +84,7 @@ export function drive(v, steer, brake, dt) {
     else f = Math.max(-t.reverse, f - DRIVE.reverseAccel * dt);
   } else if (v.engine > 0) {
     if (f < 0) f += DRIVE.brake * dt;
-    else if (f < top) f += t.accel * v.engine * (1 - (f / top) ** 2) * dt;
+    else if (f < top) f += t.accel * v.boost * v.engine * (1 - (f / top) ** 2) * dt;
     else f -= (f - top) * DRIVE.overspeed * dt;
   } else {
     f *= Math.exp(-0.7 * dt);
@@ -81,6 +98,33 @@ export function drive(v, steer, brake, dt) {
   v.braking = brake;
   v.x += v.vx * dt;
   v.z += v.vz * dt;
+}
+
+const GRAVITY = 22;
+/** Höhe: Schanzen, Absprung und Landung. Liefert bei der Landung die Flugzeit, sonst 0. */
+export function settle(v, world, dt) {
+  const ground = world.rampHeight(v.x, v.z);
+  if (v.air) {
+    v.vy -= GRAVITY * dt;
+    v.y += v.vy * dt;
+    v.airTime += dt;
+    v.slope *= 1 - dt * 2;
+    if (v.y > ground) return 0;
+    v.y = ground;
+    v.air = false;
+    v.vy = v.lift = 0;
+    return v.airTime;
+  }
+  if (ground < v.y - 0.12) {
+    v.air = true;
+    v.airTime = 0;
+    v.vy = Math.max(0, Math.min(11, v.lift));
+    return 0;
+  }
+  v.lift = (ground - v.y) / dt;
+  v.slope = v.lift > 0.2 ? Math.min(0.4, v.lift / Math.max(4, Math.abs(v.forward))) : v.slope * (1 - dt * 12);
+  v.y = ground;
+  return 0;
 }
 
 /** Ausgebrannte Autos rutschen, drehen sich und bleiben liegen. */
@@ -129,36 +173,43 @@ function push(v, ix, iz, ax, az) {
   v.w = clamp(v.w + (az * ix - ax * iz) / v.inertia, -7, 7);
 }
 
-const OFFSETS = [1, 0, -1];
+function bounce(v, s, ax, az, onHit) {
+  const c = boxDistance(s, v.x + ax, v.z + az), depth = v.r - c.d;
+  if (depth <= 0) return;
+  v.touching = 0.2;
+  const { nx, nz } = c;
+  v.x += nx * depth;
+  v.z += nz * depth;
+  const kx = ax - nx * v.r, kz = az - nz * v.r;
+  const sx = v.vx + v.w * kz, sz = v.vz - v.w * kx;
+  const vn = sx * nx + sz * nz;
+  if (vn >= 0) return;
+  const arm = kz * nx - kx * nz;
+  const j = (-(1 + 0.22) * vn) / (1 / v.type.mass + (arm * arm) / v.inertia);
+  push(v, nx * j, nz * j, kx, kz);
+  // Reibung an der Wand
+  const tx = -nz, tz = nx, vt = sx * tx + sz * tz;
+  const jt = clamp(-vt * v.type.mass * 0.3, -j * 0.14, j * 0.14);
+  push(v, tx * jt, tz * jt, kx, kz);
+  onHit(v, -vn, v.x + kx, v.z + kz, s);
+}
 
 /** Auto gegen feste Körper. onHit(v, Aufpralltempo, x, z, Körper) */
 export function hitSolids(v, world, onHit) {
   world.near('solids', v.x, v.z, v.arm + v.r, (s) => {
     if (v.y > s.top) return;
-    for (const o of OFFSETS) {
-      const ax = Math.sin(v.h) * v.arm * o, az = Math.cos(v.h) * v.arm * o;
-      const c = boxDistance(s, v.x + ax, v.z + az);
-      const depth = v.r - c.d;
-      if (depth <= 0) continue;
-      v.touching = 0.2;
-      const { nx, nz } = c;
-      v.x += nx * depth;
-      v.z += nz * depth;
-      const kx = ax - nx * v.r, kz = az - nz * v.r;
-      const sx = v.vx + v.w * kz, sz = v.vz - v.w * kx;
-      const vn = sx * nx + sz * nz;
-      if (vn >= 0) continue;
-      const arm = kz * nx - kx * nz;
-      const j = (-(1 + 0.22) * vn) / (1 / v.type.mass + (arm * arm) / v.inertia);
-      push(v, nx * j, nz * j, kx, kz);
-      // Reibung an der Wand
-      const tx = -nz, tz = nx, vt = sx * tx + sz * tz;
-      const jt = clamp(-vt * v.type.mass * 0.3, -j * 0.14, j * 0.14);
-      push(v, tx * jt, tz * jt, kx, kz);
-      onHit(v, -vn, v.x + kx, v.z + kz, s);
+    for (const o of v.spots) bounce(v, s, Math.sin(v.h) * o, Math.cos(v.h) * o, onHit);
+  });
+  // Eine Schanze ist nur von vorn befahrbar, von hinten und oben an der Seite ist sie eine Wand
+  world.near('ramps', v.x, v.z, v.arm + v.r, (s) => {
+    for (const o of v.spots) {
+      const ax = Math.sin(v.h) * o, az = Math.cos(v.h) * o;
+      const dx = v.x + ax - s.x, dz = v.z + az - s.z, lz = clamp(dx * s.sin + dz * s.cos, -s.hd, s.hd);
+      if (rampLevel(s, lz) - v.y > 0.8) bounce(v, s, ax, az, onHit);
     }
   });
 }
+export const rampLevel = (s, lz) => (s.top * (lz + s.hd)) / (2 * s.hd);
 
 /** Zerbrechliches überfahren. onSmash(v, Teil) */
 const found = [];
@@ -166,14 +217,14 @@ export function hitItems(v, world, onSmash) {
   if (v.y > 1.5) return;
   found.length = 0;
   world.near('items', v.x, v.z, v.arm + v.r, (it) => {
-    for (const o of OFFSETS) {
-      const x = v.x + Math.sin(v.h) * v.arm * o, z = v.z + Math.cos(v.h) * v.arm * o;
+    for (const o of v.spots) {
+      const x = v.x + Math.sin(v.h) * o, z = v.z + Math.cos(v.h) * o;
       const d = it.hw ? boxDistance(it, x, z).d : Math.hypot(it.x - x, it.z - z) - it.r;
       if (d < v.r) return void found.push(it);
     }
   });
   for (const it of found) {
-    const k = 1 - it.loss / v.type.mass;
+    const k = v.type.crush ? 1 : 1 - Math.min(0.5, it.loss / v.type.mass);
     onSmash(v, it);
     v.vx *= k;
     v.vz *= k;
@@ -185,10 +236,10 @@ export function hitVehicles(a, b, onBump) {
   const dx = b.x - a.x, dz = b.z - a.z, reach = a.arm + a.r + b.arm + b.r;
   if (dx * dx + dz * dz > reach * reach || Math.abs(a.y - b.y) > 1.6) return;
   let best = 0, bx = 0, bz = 0, nx = 0, nz = 0;
-  for (const i of OFFSETS) {
-    const ax = a.x + Math.sin(a.h) * a.arm * i, az = a.z + Math.cos(a.h) * a.arm * i;
-    for (const k of OFFSETS) {
-      const cx = b.x + Math.sin(b.h) * b.arm * k, cz = b.z + Math.cos(b.h) * b.arm * k;
+  for (const i of a.spots) {
+    const ax = a.x + Math.sin(a.h) * i, az = a.z + Math.cos(a.h) * i;
+    for (const k of b.spots) {
+      const cx = b.x + Math.sin(b.h) * k, cz = b.z + Math.cos(b.h) * k;
       const ex = cx - ax, ez = cz - az, d = Math.hypot(ex, ez) || 0.001;
       const depth = a.r + b.r - d;
       if (depth > best) {
@@ -215,4 +266,22 @@ export function hitVehicles(a, b, onBump) {
   push(a, -nx * j, -nz * j, rax, raz);
   push(b, nx * j, nz * j, rbx, rbz);
   onBump(a, b, -vn, bx, bz);
+}
+
+/** Abstand eines Punktes zur Außenkante eines Autos */
+const hull = {};
+export function carDistance(v, x, z) {
+  Object.assign(hull, { x: v.x, z: v.z, hw: v.type.width / 2, hd: v.type.length / 2, cos: Math.cos(v.h), sin: Math.sin(v.h) });
+  return boxDistance(hull, x, z);
+}
+
+/** Druckwelle: schiebt ein Auto von der Mitte weg. Liefert die Stärke 0 bis 1. */
+export function blastPush(v, x, z, radius) {
+  const dx = v.x - x, dz = v.z - z, d = Math.hypot(dx, dz) || 0.01, k = clamp(1.25 - (d - v.r) / radius, 0, 1);
+  if (!k) return 0;
+  const j = (12 * k) / Math.sqrt(v.type.mass);
+  v.vx += (dx / d) * j;
+  v.vz += (dz / d) * j;
+  v.w += (Math.random() - 0.5) * 5 * k;
+  return k;
 }

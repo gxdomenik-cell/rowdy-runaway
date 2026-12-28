@@ -35,18 +35,18 @@ async function phone(name, width, height, query) {
 async function controls(name, width, height, at) {
   const { page, errors, touch, shot, get } = await phone(name, width, height, '?seed=11');
   await shot('start');
-  const state = () => get('({ h: rowdy.player.v.h, f: rowdy.player.v.forward, s: rowdy.player.v.steer, state: rowdy.game.state })');
+  const state = () => get('({ h: rowdy.player.car.v.h, f: rowdy.player.car.v.forward, s: rowdy.player.car.v.steer, state: rowdy.state })');
   check((await state()).state === 'menu', `${name}: Startbild`);
   await touch('touchStart', [at(0.5)]);
   await touch('touchEnd', []);
   check((await state()).state === 'ride', `${name}: ein Tipp startet sofort`);
-  await get('rowdy.enemies.reset(); rowdy.enemies.wait = 1e9'); // ohne Streifen, sonst schieben sie beim Messen
+  await get('rowdy.enemies.reset(); rowdy.enemies.wait = 1e9; rowdy.traffic.clear(); rowdy.traffic.wait = 1e9'); // allein, sonst schiebt jemand beim Messen
   await page.waitForTimeout(1200);
 
   for (const [side, x, sign] of [['links', 0.1, 1], ['rechts', 0.9, -1]]) {
     const a = await state();
     await touch('touchStart', [at(x)]);
-    await page.waitForFunction((h) => Math.abs(rowdy.player.v.h - h) > 0.25, a.h, { timeout: 8000 }).catch(() => {});
+    await page.waitForFunction((h) => Math.abs(rowdy.player.car.v.h - h) > 0.25, a.h, { timeout: 8000 }).catch(() => {});
     const b = await state();
     await touch('touchEnd', []);
     check((b.h - a.h) * sign > 0.2, `${name}: ${side} tippen lenkt nach ${side}`, (b.h - a.h).toFixed(2));
@@ -54,10 +54,10 @@ async function controls(name, width, height, at) {
   }
   // Beide Finger: bremsen, dann rückwärts. Danach geht es wieder vorwärts.
   await touch('touchStart', [at(0.1), at(0.9)]);
-  const back = await page.waitForFunction(() => rowdy.player.v.forward < -2, null, { timeout: 12000 }).then(() => true, () => false);
+  const back = await page.waitForFunction(() => rowdy.player.car.v.forward < -2, null, { timeout: 12000 }).then(() => true, () => false);
   check(back, `${name}: beide Seiten bremsen und fahren rückwärts`, back ? '' : JSON.stringify(await state()));
   await touch('touchEnd', []);
-  await page.waitForFunction(() => rowdy.player.v.forward > 5, null, { timeout: 12000 }).catch(() => {});
+  await page.waitForFunction(() => rowdy.player.car.v.forward > 5, null, { timeout: 12000 }).catch(() => {});
   check((await state()).f > 4, `${name}: loslassen fährt wieder vorwärts`);
   await shot('fahrt');
 
@@ -68,92 +68,178 @@ async function controls(name, width, height, at) {
   await page.locator('#weiter').tap();
   check((await state()).state === 'ride', `${name}: Weiter`);
 
-  await get('rowdy.player.hurt(999)');
-  await page.waitForFunction(() => rowdy.game.state === 'over');
+  // Tür-Knopf: aussteigen, laufen, wieder einsteigen
+  const h0 = (await state()).h;
+  await page.locator('#tuer').tap();
+  await page.waitForFunction(() => rowdy.player.foot, null, { timeout: 5000 });
+  check(Math.abs((await state()).h - h0) < 0.25, `${name}: Tür-Knopf steigt aus und lenkt nicht`);
+  await page.waitForTimeout(700);
+  await shot('zu-fuss');
+  const size = await get("(() => { const r = document.getElementById('tuer').getBoundingClientRect(); return Math.min(r.width, r.height); })()");
+  check(size >= 64, `${name}: Tür-Knopf ist groß genug`, `${Math.round(size)} px`);
+  await get('rowdy.input.read = () => ({ steer: 0, brake: true }); (() => { const m = rowdy.player.me, v = rowdy.player.car.v; m.x = v.x + Math.cos(v.h) * 2.3; m.z = v.z - Math.sin(v.h) * 2.3; v.vx = v.vz = 0; })()');
+  await page.waitForFunction(() => rowdy.player.near && document.getElementById('tuer').classList.contains('bereit'), null, { timeout: 5000 });
+  await page.locator('#tuer').tap({ force: true }); // er pulsiert, darauf wartet Playwright sonst ewig
+  check(await page.waitForFunction(() => !rowdy.player.foot, null, { timeout: 5000 }).then(() => true, () => false), `${name}: Tür-Knopf steigt ein`);
+  await get('delete rowdy.input.read');
+
+  await get('rowdy.player.hurt(999, rowdy)');
+  await page.waitForFunction(() => rowdy.state === 'over');
   await touch('touchStart', [at(0.2)]);
   await touch('touchEnd', []);
   check((await state()).state === 'over', `${name}: versehentliches Tippen beim Unfall startet nicht neu`);
-  await page.waitForFunction(() => rowdy.game.overFor > 1.2, null, { timeout: 15000 });
+  await page.waitForFunction(() => rowdy.overFor > 1.2, null, { timeout: 15000 });
   await shot('ende');
   await touch('touchStart', [at(0.2)]);
   await touch('touchEnd', []);
-  const again = await get('({ state: rowdy.game.state, hp: rowdy.player.v.hp, points: Math.floor(rowdy.game.points) })');
+  const again = await get('({ state: rowdy.state, hp: rowdy.player.car.v.hp, points: Math.floor(rowdy.points) })');
   check(again.state === 'ride' && again.hp === 100 && again.points < 3, `${name}: ein Tipp startet neu`);
   check(await get("localStorage.getItem('rowdy-runaway-save') === null"), `${name}: Testrunden zählen nicht als Rekord`);
   check(errors.length === 0, `${name}: keine Fehlermeldungen`, errors.join(' | '));
 }
 
-/** Welt und Regeln durchrechnen, ohne Bild */
-async function rules() {
-  const { page, errors, get } = await phone('regeln', 844, 390, '?seed=4');
-  const r = await get(`(() => {
-    const out = {}, g = rowdy, w = g.world;
+/** Rechnet Code auf einer Seite durch, ohne Bild. Hilfen: g, w, v() Auto des Spielers, list() feste Körper, hold(s) stehen bleiben */
+const HELP = `const g = rowdy, w = g.world, v = () => g.player.car.v, out = {};
+  const list = (k = 'solids') => [...w.tiles.values()].flatMap((t) => t[k]);
+  const quiet = () => { g.enemies.wait = g.enemies.block = g.enemies.airWait = 1e9; };
+  const brake = (g) => ({ steer: 0, brake: g.player.foot || g.player.car.v.forward > 0.5 });
+  const put = (x, z, h = 0, pace = 0) => { Object.assign(v(), { x, z, px: x, pz: z, h, w: 0, steer: 0, y: 0, vy: 0, air: false, vx: Math.sin(h) * pace, vz: Math.cos(h) * pace }); w.update(x, z, 99); };
+  const water = () => { for (let i = 0; i < 400; i++) { for (const t of w.tiles.values()) { const k = t.cells.findIndex((c, n) => [0, 1, -1, 16, -16].every((d) => t.cells[n + d] === 'wasser')); if (k >= 0) return { x: t.tx * 64 + Math.floor(k / 16) * 4 + 2, z: t.tz * 64 + (k % 16) * 4 + 2 }; } w.update((i % 20) * 90, Math.floor(i / 20) * 90, 99); } };`;
+const calc = async (name, query, code) => {
+  const { page, errors, get } = await phone(name, 844, 390, query);
+  const r = await get(`(() => { ${HELP} ${code} return out; })()`);
+  return { page, errors, get, r };
+};
+
+async function terrain() {
+  const { errors, r } = await calc('welt', '?seed=4', `
     // Straßen gehen an jeder Kachelgrenze weiter
-    let gap = 0;
-    for (let line = -20; line < 20; line++) for (const axis of [0, 1]) if (w.isRoad(axis, line)) for (let k = -10; k < 10; k++) gap = Math.max(gap, Math.abs(w.roadAt(axis, line, k * 64 - 1e-6) - w.roadAt(axis, line, k * 64 + 1e-6)));
-    out.gap = gap;
-    // Nichts Festes auf der Straße, Durchfahrten breit genug, gleicher Startwert ergibt gleiche Welt
-    let onRoad = 0; const list = () => [...w.tiles.values()].flatMap((t) => t.solids);
-    for (let s = 1; s <= 12; s++) { w.reset(s); w.update(0, 0, 99); for (const c of list()) if (w.roadDistance(c.x, c.z) < 5 + Math.min(c.hw, c.hd)) onRoad++; }
-    out.onRoad = onRoad;
+    out.gap = 0;
+    for (let line = -20; line < 20; line++) for (const axis of [0, 1]) if (w.isRoad(axis, line)) for (let k = -10; k < 10; k++) out.gap = Math.max(out.gap, Math.abs(w.roadAt(axis, line, k * 64 - 1e-6) - w.roadAt(axis, line, k * 64 + 1e-6)));
+    // Nichts Festes auf der Straße, keine Häuser im Wasser, Höhe, alle Gegenden kommen vor
+    out.onRoad = out.count = 0; out.height = 0; const seen = new Set();
+    for (let s = 1; s <= 10; s++) for (const [x, z] of [[0, 0], [320, 0], [0, 320]]) { w.reset(s); w.update(x, z, 99); for (const t of w.tiles.values()) seen.add(t.biome); for (const c of [...list(), ...list('ramps')]) { out.count++; out.height = Math.max(out.height, c.top); if (w.roadDistance(c.x, c.z) < 5 + Math.min(c.hw, c.hd) || w.surface(c.x, c.z) === 'wasser') out.onRoad++; } }
+    out.biomes = seen.size;
+    let same = 0; for (let x = -30; x < 30; x++) for (let z = -30; z < 30; z++) if (w.biomeOf(x * 5, z * 5) === w.biomeOf(x * 5 + 5, z * 5) || w.biomeOf(x * 5, z * 5) === w.biomeOf(x * 5, z * 5 + 5)) same++;
+    out.sameNeighbour = same;
     const print = () => { w.reset(77); w.update(0, 0, 99); return JSON.stringify(list().map((c) => [c.x, c.z, c.top])); };
     out.same = print() === print();
-    out.height = Math.max(...list().map((c) => c.top));
+    // Geheimorte: Jede Gegend hat ihr eigenes Fahrzeug, der Platz ist frei und erreichbar
+    out.secret = {};
+    for (let s = 1; s < 60 && Object.keys(out.secret).length < 4; s++) { w.reset(s); for (let i = -2; i < 3; i++) for (let j = -2; j < 3; j++) { const q = w.secretOf(i, j); if (!q || out.secret[w.biomeOf(q.tx, q.tz)]) continue; g.traffic.clear(); w.reset(s); w.update(q.x, q.z, 99); const e = g.traffic.list.find((e) => e.secret); out.secret[w.biomeOf(q.tx, q.tz)] = e && list().every((c) => Math.hypot(c.x - e.v.x, c.z - e.v.z) > 3.5) ? e.kind : 'fehlt'; } }
+    // Speicher: Kacheln und Autos werden wieder freigegeben
+    g.restart(); g.simulate(60, () => { v().hp = 100; g.player.hearts = 5; g.player.bust = 0; return { steer: 0, brake: false, door: g.player.foot }; });
+    out.tiles = w.tiles.size; out.cars = g.cars.length; out.things = g.scene ? 0 : g.view.scene.children.length;`);
+  check(r.gap < 0.001, 'Straßen laufen durchgehend weiter');
+  check(r.onRoad === 0, 'keine Häuser, Felsen oder Schanzen auf Straße oder Wasser', `${r.count} geprüft, ${r.onRoad} falsch`);
+  check(r.same, 'gleicher Startwert ergibt die gleiche Welt');
+  check(r.biomes === 4 && r.sameNeighbour === 0, 'alle vier Gegenden, Nachbarn immer verschieden');
+  check(r.height <= 11, 'nichts ist höher als 11 m', r.height.toFixed(1));
+  const s = r.secret;
+  check(s.land === 'wurstmobil' && s.stadt === 'rennsofa' && s.wueste === 'goldesel' && s.schnee === 'schneeflitzer', 'Geheimorte mit dem richtigen Fahrzeug', JSON.stringify(s));
+  check(r.tiles < 45 && r.cars < 70 && r.things < 260, 'Altes wird entfernt', `${r.tiles} Kacheln, ${r.cars} Autos, ${r.things} Teile`);
+  check(errors.length === 0, 'Welt: keine Fehlermeldungen', errors.join(' | '));
+}
 
-    // Streifen erscheinen nie im Bild
-    let seen = 0, count = 0;
-    const E = Object.getPrototypeOf(g.enemies), spawn = E.spawn;
-    E.spawn = function (player, world, on) { const ok = spawn.call(this, player, world, on); if (ok) { count++; const v = this.list.at(-1).v; if (on(v.x, v.z) || Math.hypot(v.x - player.v.x, v.z - player.v.z) < 60) seen++; } return ok; };
-    let first = 0, x = 0;
-    g.restart();
-    for (let t = 0; t < 3 && !g.enemies.list.length; t += 0.1) { g.simulate(0.1); first = t; }
-    out.first = first;
-    for (let i = 0; i < 12; i++) { g.restart(); let s = 0; g.simulate(60, (v, l, wo, ga, t) => { if (Math.random() < 0.05) s = [0, 1, -1][Math.floor(Math.random() * 3)]; return { steer: s, brake: false }; }); }
-    out.seen = seen; out.count = count;
+async function hunt() {
+  const { errors, r } = await calc('jagd', '?test', `
+    // Verfolger erscheinen nie im Bild
+    out.seen = out.count = 0;
+    const E = Object.getPrototypeOf(g.enemies), add = E.add;
+    E.add = function (kind, x, z, ...more) { out.count++; const t = g.player.target; if (g.onScreen(x, z) || Math.hypot(x - t.x, z - t.z) < 60) out.seen++; return add.call(this, kind, x, z, ...more); };
+    // Jeder Angriff ist vorher lange genug markiert
+    const A = Object.getPrototypeOf(g.attacks), mark = A.mark; out.warn = 99; out.marks = 0;
+    A.mark = function (x, z, r, hit, o = {}) { const t = g.time + (o.delay || 0); out.marks++; return mark.call(this, x, z, r, (...a) => { out.warn = Math.min(out.warn, g.time - t); hit(...a); }, o); };
+    g.restart(); let first = 9; g.simulate(3, () => { if (g.enemies.list.length) first = Math.min(first, g.time); return { steer: 0, brake: false }; }); out.first = first;
+    const kinds = new Set(), end = {}; let s = 0, blocks = 0;
+    for (const level of [0, 1, 2, 3, 4, 5, 6, 8, 9, 9]) { g.restart(); quiet(); g.enemies.reset(); g.level = level; g.points = [0, 100, 200, 320, 480, 680, 920, 1200, 1550, 2000][level];
+      const x = g.simulate(30, () => { for (const e of g.enemies.list) { kinds.add(e.kind); if (e.block) blocks++; } for (const a of g.enemies.air) kinds.add(a.kind); if (level > 3) { v().hp = Math.max(v().hp, 40); } if (Math.random() < 0.05) s = [0, 1, -1][Math.floor(Math.random() * 3)]; return { steer: s, brake: false, door: g.player.foot && !!g.player.near }; }); end[x.reason] = 1; }
+    out.kinds = [...kinds].sort().join(' '); out.blocks = blocks > 0;`);
+  check(r.first < 1, 'der erste Streifenwagen kommt sofort', `${r.first.toFixed(1)} s`);
+  check(r.seen === 0 && r.count > 20, 'Verfolger erscheinen nie im Bild', `${r.count} geprüft`);
+  check(r.kinds === 'gelaende heli kampfheli mannschaft panzer streife ufo' && r.blocks, 'alle Arten von Verfolgern und Sperren kommen vor', r.kinds);
+  check(r.warn >= 1.18 && r.marks > 10, 'Angriffe sind mindestens 1,2 s vorher markiert', `${r.warn.toFixed(2)} s bei ${r.marks} Angriffen`);
+  check(errors.length === 0, 'Jagd: keine Fehlermeldungen', errors.join(' | '));
+}
 
+async function onFoot() {
+  const { errors, r } = await calc('fuss', '?seed=5', `
+    const p = g.player;
+    // Stehen bleiben im Auto: geschnappt, aber mit Vorwarnung
+    g.restart(); let warned = 0; const a = g.simulate(30, (g) => { if (p.bust > 0) warned += 1 / 60; return brake(g); }); out.stand = a.reason; out.warned = warned;
+    // Aussteigen: Polizisten kommen heraus und schnappen zu
+    g.restart(); let cops = 0; const b = g.simulate(40, (g, t) => { cops = Math.max(cops, g.people.officers.length); return { ...brake(g), door: t > 1 && !p.foot }; }); out.cops = cops; out.foot = b.reason;
+    // Ein besetztes Einsatzfahrzeug klauen: Es gehört danach dem Spieler
+    g.restart(); quiet(); g.simulate(1, brake); const e = g.enemies.add('streife', p.car.v.x + 6, p.car.v.z, 0, 0); e.v.engine = 0; g.simulate(0.05, () => ({ steer: 0, brake: true, door: true }));
+    Object.assign(p.me, { x: e.v.x + 2, z: e.v.z, dazed: 0, y: 0 }); g.simulate(0.05, brake); g.simulate(0.02, () => ({ steer: 0, brake: true, door: true }));
+    out.stolen = p.car === e && !p.foot && !g.enemies.list.includes(e) && g.round.stats.geklaut === 1; const x0 = v().x, z0 = v().z; g.simulate(1.5); out.drives = Math.hypot(v().x - x0, v().z - z0) > 5;
+    // Ins Wasser: Auto geht unter, der Spieler schwimmt, nach etwa 8 Sekunden kommen Angriffe
+    g.restart(); quiet(); const q = water(); put(q.x, q.z); const car = p.car; g.simulate(0.3, brake); out.swims = p.foot && p.swim > 0; g.simulate(1.5, brake); out.sunk = !g.traffic.list.includes(car);
+    let at = 0; g.simulate(11, () => { if (!at && g.attacks.list.length) at = p.swim; return { steer: 1, brake: false }; }); out.bombs = at; out.noBust = p.bust === 0;
+    // Verfolger gehen ebenfalls unter und zählen
+    g.restart(); quiet(); put(q.x + 30, q.z); g.simulate(0.1, brake); const s = g.enemies.add('streife', q.x, q.z, 0, 0); s.touched = 9; g.simulate(2, brake); out.drowned = !g.enemies.list.includes(s) && g.round.destroyed === 1;
+    // Badewanne schwimmt
+    g.restart(); quiet(); p.reset({ x: q.x, z: q.z, h: 0 }, { car: 'badewanne', figure: 'kalle' }); g.simulate(1, brake); out.tub = !p.foot && v().sink === 0;
+    // Power-ups: höchstens zwei gleichzeitig, Reparatur geht immer
+    g.restart(); quiet(); out.power = [p.collect('schild'), p.collect('turbo'), p.collect('stoerer'), p.collect('reparatur'), p.power.length].join(); v().hp = 50; p.hurt(20, g); out.shield = v().hp === 50; g.simulate(6.2, brake); out.powerOff = p.power.length;
+    // Herzen
+    g.restart(); quiet(); g.simulate(0.1, () => ({ steer: 0, brake: true, door: !p.foot })); for (let i = 0; i < 5; i++) { p.hurtPause = 0; p.hurt(20, g); } g.simulate(0.1, brake); out.ko = g.reason;`);
+  check(r.stand === 'geschnappt' && r.warned > 2, 'stehen bleiben: geschnappt mit Vorwarnung', `${r.warned.toFixed(1)} s Balken`);
+  check(r.cops > 0 && r.foot === 'geschnappt', 'zu Fuß: Polizisten steigen aus und schnappen zu', `${r.cops} Polizisten`);
+  check(r.stolen && r.drives, 'Einsatzfahrzeug klauen und damit losfahren');
+  check(r.swims && r.sunk, 'Auto versinkt, der Spieler schwimmt');
+  check(r.bombs > 7 && r.bombs < 10 && r.noBust, 'im Wasser kommen nach etwa 8 s Angriffe', `${r.bombs.toFixed(1)} s`);
+  check(r.drowned, 'Verfolger versinken auch und zählen');
+  check(r.tub, 'die Badewanne schwimmt');
+  check(r.power === 'true,true,false,true,2' && r.shield && r.powerOff === 0, 'Power-ups: höchstens zwei, Schild schützt', r.power);
+  check(r.ko === 'ausgeknockt', 'keine Herzen mehr: ausgeknockt');
+  check(errors.length === 0, 'Zu Fuß: keine Fehlermeldungen', errors.join(' | '));
+}
+
+async function driving() {
+  const { page, errors, get, r } = await calc('fahren', '?seed=4', `
     // Frontal gegen ein Haus: Mit einem Finger muss man wieder wegkommen, bevor man geschnappt wird
     const escape = (bot) => { const times = [];
-      for (let i = 0; i < 8; i++) { g.restart(); g.enemies.wait = 1e9; const v = g.player.v;
-        const c = list().find((c, n) => n >= i && c.top > 2.5 && Math.hypot(c.x - v.x, c.z - v.z) < 100); if (!c) continue;
-        const a = c.ry; v.x = c.x + Math.sin(a) * (c.hd + 2); v.z = c.z + Math.cos(a) * (c.hd + 2); v.h = a + Math.PI; v.vx = v.vz = 0; v.w = 0;
-        let t = 0; const from = { x: v.x, z: v.z }; while (t < 8 && !(Math.hypot(v.vx, v.vz) > 6 && Math.hypot(v.x - from.x, v.z - from.z) > 4)) { g.simulate(1 / 60, () => bot(t, v)); t += 1 / 60; } times.push(t); }
+      for (let i = 0; i < 8; i++) { g.restart(); quiet(); const c = list().find((c, n) => n >= i && c.top > 2.5 && Math.hypot(c.x - v().x, c.z - v().z) < 100); if (!c) continue;
+        const a = c.ry; put(c.x + Math.sin(a) * (c.hd + 2), c.z + Math.cos(a) * (c.hd + 2), a + Math.PI);
+        let t = 0; const from = { x: v().x, z: v().z }; while (t < 8 && !(Math.hypot(v().vx, v().vz) > 6 && Math.hypot(v().x - from.x, v().z - from.z) > 4)) { g.simulate(1 / 60, () => bot(t)); t += 1 / 60; } times.push(t); }
       return Math.max(...times); };
     out.turnOut = escape(() => ({ steer: 1, brake: false }));
     out.backOut = escape((t) => ({ steer: 1, brake: t < 0.7 }));
-
-    // Speicher: Kacheln und Autos werden wieder freigegeben
-    g.restart(); g.simulate(90, () => { g.player.v.hp = 100; g.player.bust = 0; return { steer: 0, brake: false }; });
-    out.tiles = w.tiles.size;
-    return out;
-  })()`);
-  check(r.gap < 0.001, 'Straßen laufen durchgehend weiter');
-  check(r.onRoad === 0, 'keine Häuser oder Felsen auf der Straße', r.onRoad);
-  check(r.same, 'gleicher Startwert ergibt die gleiche Welt');
-  check(r.height <= 11, 'nichts ist höher als 11 m', r.height.toFixed(1));
-  check(r.first < 1, 'die erste Streife kommt sofort', `${r.first.toFixed(1)} s`);
-  check(r.seen === 0 && r.count > 20, 'Streifen erscheinen nie im Bild', `${r.count} geprüft`);
+    // Schanze: springen und heil landen
+    g.restart(); quiet(); let k = 0; while (!list('ramps').length) { k += 90; w.update(k, k, 99); } const s = list('ramps')[0]; put(s.x - s.sin * 14, s.z - s.cos * 14, s.ry, 22); const hp = v().hp; g.simulate(1.7); out.jump = g.round.stats.spruenge || 0; out.landed = v().hp > hp - 25;
+    // Alle Fahrzeuge fahren, jedes anders
+    out.cars = {}; for (const kind of ['knubbel', 'familienkutsche', 'pritsche', 'gelbeeile', 'paketblitz', 'donnerbolzen', 'duenenfloh', 'flachmann', 'zitronenpfeil', 'linie13', 'muellmops', 'loeschzug', 'stampfer', 'eiswagen', 'badewanne', 'toaster', 'wurstmobil', 'rennsofa', 'goldesel', 'schneeflitzer']) {
+      g.restart(); quiet(); g.traffic.clear(); g.player.reset(w.start(), { car: kind, figure: 'kalle' }); g.traffic.wait = 1e9; let top = 0; g.simulate(4, (g, t) => { top = Math.max(top, v().forward); return { steer: t > 2.6 ? 1 : 0, brake: false }; }); out.cars[kind] = +top.toFixed(1); }`);
   check(r.turnOut < 2.4, 'von der Wand weglenken geht schnell genug', `${r.turnOut.toFixed(1)} s`);
   check(r.backOut < 2.4, 'zurücksetzen geht schnell genug', `${r.backOut.toFixed(1)} s`);
-  check(r.tiles < 45, 'alte Kacheln werden entfernt', r.tiles);
+  check(r.jump === 1 && r.landed, 'Sprung über eine Schanze zählt');
+  const tops = Object.values(r.cars);
+  check(tops.length === 20 && tops.every((t) => t > 15), 'alle 20 Fahrzeuge fahren', `${Math.min(...tops)} bis ${Math.max(...tops)} m/s`);
 
   await get('rowdy.restart()');
   await page.keyboard.down('KeyA');
   await page.waitForTimeout(500);
-  check(await get('rowdy.player.v.steer') > 0.3, 'Tastatur: A lenkt links');
+  check(await get('rowdy.player.car.v.steer') > 0.3, 'Tastatur: A lenkt links');
   await page.keyboard.up('KeyA');
   await page.keyboard.press('KeyP');
-  check(await get('rowdy.game.state') === 'pause', 'Tastatur: P macht Pause');
+  check(await get('rowdy.state') === 'pause', 'Tastatur: P macht Pause');
   await page.keyboard.press('KeyP');
   await get(`Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange'))`);
-  check(await get('rowdy.game.state') === 'pause', 'App wechseln macht Pause');
-  check(errors.length === 0, 'Regeln: keine Fehlermeldungen', errors.join(' | '));
+  check(await get('rowdy.state') === 'pause', 'App wechseln macht Pause');
+  check(errors.length === 0, 'Fahren: keine Fehlermeldungen', errors.join(' | '));
 }
 
-const run = (name, job) => job.catch((e) => check(false, name, e.message.split('\n')[0]));
+// Zum Eingrenzen: node tests/probefahrt.mjs [Adresse] [Bilder] quer,welt
+const only = process.argv[4]?.split(',');
+const run = (name, job) => (only && !only.includes(name) ? null : job().catch((e) => check(false, name, e.message.split('\n')[0])));
 await Promise.all([
-  run('quer', controls('quer', 844, 390, (x) => [844 * x, 230])),
-  run('hoch', controls('hoch', 390, 844, (x) => [160, 844 * x])), // links ist beim gedrehten Handy oben
-  run('regeln', rules()),
+  run('quer', () => controls('quer', 844, 390, (x) => [844 * x, 230])),
+  run('hoch', () => controls('hoch', 390, 844, (x) => [160, 844 * x])), // links ist beim gedrehten Handy oben
+  run('welt', terrain),
+  run('jagd', hunt),
+  run('fuss', onFoot),
+  run('fahren', driving),
 ]);
 await browser.close();
 console.log(failed ? `\n${failed} Prüfungen fehlgeschlagen` : '\nAlles in Ordnung');

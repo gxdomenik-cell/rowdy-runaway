@@ -1,0 +1,194 @@
+// Menschen zu Fuß: Polizisten und Passanten. Comichaft: Wer getroffen wird, ist nur kurz benommen.
+import { FOOT, OFFICER } from './config.js';
+import { angleDiff, boxDistance, carDistance, clamp } from './physics.js';
+import { makeFigure } from './models.js';
+
+const rnd = (a, b) => a + Math.random() * (b - a);
+const WALKERS = { stadt: 9, land: 2, wueste: 1, schnee: 1 };
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+/** Aus festen Körpern, Schanzen und Autos hinausschieben. Liefert true, wenn etwas im Weg war. */
+export function pushOut(p, world, cars, radius = 0.55) {
+  let hit = false;
+  const free = (c) => {
+    if (c.d >= radius) return;
+    p.x += c.nx * (radius - c.d);
+    p.z += c.nz * (radius - c.d);
+    hit = true;
+  };
+  world.near('solids', p.x, p.z, radius, (s) => free(boxDistance(s, p.x, p.z)));
+  world.near('ramps', p.x, p.z, radius, (s) => free(boxDistance(s, p.x, p.z)));
+  for (const v of cars) if (v.y < 1.5 && Math.hypot(v.x - p.x, v.z - p.z) < v.arm + v.r + 1.5) free(carDistance(v, p.x, p.z));
+  return hit;
+}
+
+/** Schleudert jemanden comichaft zur Seite */
+export function fling(p, vx, vz, up = 7, dazed = 2.4) {
+  p.vx = vx;
+  p.vz = vz;
+  p.vy = up;
+  p.y = Math.max(p.y, 0.05);
+  p.dazed = dazed;
+}
+
+/** Flug, Landung und Ausrollen */
+export function fall(p, dt) {
+  p.vy -= 24 * dt;
+  p.y = Math.max(0, p.y + p.vy * dt);
+  if (p.y === 0) {
+    p.vy = 0;
+    p.vx *= Math.exp(-5 * dt);
+    p.vz *= Math.exp(-5 * dt);
+  }
+  p.x += p.vx * dt;
+  p.z += p.vz * dt;
+  p.dazed -= dt;
+}
+
+export class People {
+  constructor(scene) {
+    this.scene = scene;
+    this.list = [];
+  }
+
+  clear() {
+    for (const p of this.list) this.scene.remove(p.model.root);
+    this.list.length = 0;
+  }
+
+  get officers() {
+    return this.list.filter((p) => p.role === 'polizist');
+  }
+
+  add(role, x, z, h, more = {}) {
+    const look = role === 'polizist' ? OFFICER : {
+      skin: pick(['#f2b98c', '#c98a5f', '#8a5636', '#f0c3a0']), top: pick(['#e2683d', '#3f8f5b', '#5f6fd0', '#ffc933', '#c94f7c', '#38a7a0']),
+      legs: pick(['#34507a', '#4a4158', '#6f4528']), hat: pick([['haare', '#2a2433'], ['haare', '#8d5b37'], ['kappe', '#f0394d'], ['dutt', '#c98a4b']]),
+    };
+    const p = { role, x, z, h, vx: 0, vz: 0, y: 0, vy: 0, dazed: 0, px: x, pz: z, py: 0, clock: rnd(0, 9), think: 0, pace: 0, model: makeFigure(look), ...more };
+    this.scene.add(p.model.root);
+    this.list.push(p);
+    return p;
+  }
+
+  remove(p) {
+    this.scene.remove(p.model.root);
+    const i = this.list.indexOf(p);
+    if (i >= 0) this.list.splice(i, 1);
+  }
+
+  /** Passanten auf Gehwegen und Wiesen. first: Zum Rundenbeginn dürfen sie schon im Bild stehen. */
+  populate(g, first = false) {
+    const t = g.player.target, want = WALKERS[g.world.biomeAt(t.x, t.z)];
+    for (let i = 0; i < (first ? 60 : 3); i++) {
+      if (this.list.length - this.officers.length >= want) return;
+      const a = rnd(0, Math.PI * 2), d = rnd(first ? 14 : 60, 86), x = t.x + Math.sin(a) * d, z = t.z + Math.cos(a) * d, w = g.world;
+      const road = w.has(x, z) ? w.roadDistance(x, z) : 0;
+      if (road < 5.8 || road > 12 || (!first && g.onScreen(x, z)) || ['wasser', 'eis', 'road'].includes(w.surface(x, z))) continue;
+      if (w.near('solids', x, z, 1, () => {}) || g.cars.some((v) => Math.hypot(v.x - x, v.z - z) < 4)) continue;
+      this.add('passant', x, z, rnd(0, 6));
+    }
+  }
+
+  step(g, dt) {
+    const t = g.player.target, cars = g.cars;
+    if ((this.wait = (this.wait || 0) - dt) < 0) {
+      this.wait = 0.4;
+      this.populate(g);
+    }
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const p = this.list[i];
+      p.px = p.x; p.pz = p.z; p.py = p.y;
+      p.clock += dt;
+      const d = Math.hypot(t.x - p.x, t.z - p.z);
+      if (d > 95 || (p.gone && !g.onScreen(p.x, p.z))) {
+        this.remove(p);
+        continue;
+      }
+      if (p.dazed > 0) {
+        fall(p, dt);
+        pushOut(p, g.world, cars);
+        continue;
+      }
+      if (p.role === 'polizist') this.chase(p, g, d, dt);
+      else this.wander(p, g, dt);
+      const water = g.world.surface(p.x + Math.sin(p.h) * 0.8, p.z + Math.cos(p.h) * 0.8) === 'wasser';
+      const pace = water ? 0 : p.pace; // ins Wasser geht hier niemand
+      p.vx = Math.sin(p.h) * pace;
+      p.vz = Math.cos(p.h) * pace;
+      p.x += p.vx * dt;
+      p.z += p.vz * dt;
+      p.moving = pace > 0.5;
+      if (pushOut(p, g.world, cars)) p.h += (p.side ||= Math.random() < 0.5 ? 1 : -1) * dt * 5;
+      else p.side = 0;
+      this.dodge(p, g, cars);
+    }
+  }
+
+  chase(p, g, d, dt) {
+    const t = g.player.target;
+    let tx = t.x + t.vx * 0.2, tz = t.z + t.vz * 0.2;
+    p.pace = FOOT.copSpeed;
+    if (g.state === 'over' || (t.water && d < 7)) p.pace = 0;
+    else if (!t.foot && t.speed > 4) {
+      // Der Spieler fährt wieder: zurück zum Dienstwagen, sonst aufgeben
+      const c = p.car;
+      if (c && !c.v.wreck && c.empty && Math.hypot(c.v.x - p.x, c.v.z - p.z) < 45) {
+        tx = c.v.x;
+        tz = c.v.z;
+        if (carDistance(c.v, p.x, p.z).d < 1.1) {
+          this.remove(p);
+          if (g.traffic.list.includes(c)) g.enemies.reclaim(c, g);
+          return;
+        }
+      } else p.gone = true;
+    }
+    if (g.player.jammed) p.pace *= 0.3;
+    p.h += clamp(angleDiff(Math.atan2(tx - p.x, tz - p.z), p.h), -7 * dt, 7 * dt);
+  }
+
+  wander(p, g, dt) {
+    p.think -= dt;
+    if (p.think <= 0) {
+      p.think = rnd(1.5, 4);
+      p.goal = p.h + rnd(-1.3, 1.3);
+      p.calm = Math.random() < 0.25 ? 0 : rnd(1.6, 2.6);
+      if (g.world.roadDistance(p.x + Math.sin(p.goal) * 7, p.z + Math.cos(p.goal) * 7) < 6.5) p.goal += Math.PI;
+    }
+    p.pace = p.scared > 0 ? 6.5 : p.calm;
+    p.scared = (p.scared || 0) - dt;
+    p.h += clamp(angleDiff(p.goal, p.h), -4 * dt, 4 * dt);
+  }
+
+  /** Vor schnellen Autos zur Seite springen. Wer es nicht schafft, fliegt ein Stück. */
+  dodge(p, g, cars) {
+    for (const v of cars) {
+      const dx = p.x - v.x, dz = p.z - v.z, pace = Math.hypot(v.vx, v.vz);
+      if (pace < 6 || Math.abs(dx) > 14 || Math.abs(dz) > 14 || v.y > 1.6) continue;
+      const near = carDistance(v, p.x, p.z).d;
+      if (near < 0.75) {
+        fling(p, v.vx * 0.55 + dx * 2, v.vz * 0.55 + dz * 2, 5 + pace * 0.2);
+        g.sound?.play('hui');
+        return;
+      }
+      if (p.role === 'polizist' && v !== g.player.v) continue;
+      const along = (dx * v.vx + dz * v.vz) / pace, off = (dx * v.vz - dz * v.vx) / pace;
+      if (along > 0 && along < pace * 0.42 && Math.abs(off) < v.r + 0.9 && Math.random() < 0.3) {
+        const s = off >= 0 ? 1 : -1;
+        fling(p, (v.vz / pace) * s * 8.5, (-v.vx / pace) * s * 8.5, 5, 0.75);
+        p.scared = 3;
+        p.goal = Math.atan2((v.vz / pace) * s, (-v.vx / pace) * s);
+        return;
+      }
+    }
+  }
+
+  render(alpha, time) {
+    for (const p of this.list) {
+      const r = p.model.root;
+      r.position.set(p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha, p.pz + (p.z - p.pz) * alpha);
+      r.rotation.y = p.h;
+      p.model.pose(p.dazed > 0 ? (p.y > 0.1 || p.dazed > 0.7 ? 'benommen' : 'steh') : p.moving ? 'lauf' : 'steh', time + p.clock, clamp(p.pace / 7, 0.4, 1));
+    }
+  }
+}
