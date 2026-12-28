@@ -155,7 +155,7 @@ async function hunt() {
     g.restart(); let first = 9; g.simulate(3, () => { if (g.enemies.list.length) first = Math.min(first, g.time); return { steer: 0, brake: false }; }); out.first = first;
     const kinds = new Set(), end = {}; let s = 0, blocks = 0;
     for (const level of [0, 1, 2, 3, 4, 5, 6, 8, 9, 9]) { g.restart(); quiet(); g.enemies.reset(); g.level = level; g.points = [0, 100, 200, 320, 480, 680, 920, 1200, 1550, 2000][level];
-      const x = g.simulate(30, () => { for (const e of g.enemies.list) { kinds.add(e.kind); if (e.block) blocks++; } for (const a of g.enemies.air) kinds.add(a.kind); if (level > 3) { v().hp = Math.max(v().hp, 40); } if (Math.random() < 0.05) s = [0, 1, -1][Math.floor(Math.random() * 3)]; return { steer: s, brake: false, door: g.player.foot && !!g.player.near }; }); end[x.reason] = 1; }
+      const x = g.simulate(30, () => { for (const e of g.enemies.list) { kinds.add(e.kind); if (e.block) blocks++; } for (const a of g.enemies.air) kinds.add(a.kind); if (level > 3) { v().hp = Math.max(v().hp, 40); } if (Math.random() < 0.05) s = [0, 1, -1][Math.floor(Math.random() * 3)]; return { steer: s, brake: false, door: (g.player.foot && !!g.player.near) || Math.random() < 0.01 }; }); end[x.reason] = 1; }
     out.kinds = [...kinds].sort().join(' '); out.blocks = blocks > 0;`);
   check(r.first < 1, 'der erste Streifenwagen kommt sofort', `${r.first.toFixed(1)} s`);
   check(r.seen === 0 && r.count > 20, 'Verfolger erscheinen nie im Bild', `${r.count} geprüft`);
@@ -184,6 +184,9 @@ async function onFoot() {
     g.restart(); quiet(); p.reset({ x: q.x, z: q.z, h: 0 }, { car: 'badewanne', figure: 'kalle' }); g.simulate(1, brake); out.tub = !p.foot && v().sink === 0;
     // Power-ups: höchstens zwei gleichzeitig, Reparatur geht immer
     g.restart(); quiet(); out.power = [p.collect('schild'), p.collect('turbo'), p.collect('stoerer'), p.collect('reparatur'), p.power.length].join(); v().hp = 50; p.hurt(20, g); out.shield = v().hp === 50; g.simulate(6.2, brake); out.powerOff = p.power.length;
+    // Mehrere Polizisten steigen im selben Moment wieder ein
+    g.restart(); quiet(); g.simulate(0.1, brake); const van = g.enemies.add('mannschaft', p.car.v.x + 9, p.car.v.z, 0, 0); g.simulate(0.05, () => ({ steer: 0, brake: true, door: true })); g.simulate(0.3, brake); out.crew = g.people.officers.length;
+    p.enter(p.car, g); g.people.officers.forEach((o) => Object.assign(o, { x: van.v.x + 1.7, z: van.v.z, dazed: 0 })); p.car.v.vx = 0; p.car.v.vz = 20; g.simulate(1); out.back = g.people.officers.length === 0 && g.enemies.list.includes(van);
     // Herzen
     g.restart(); quiet(); g.simulate(0.1, () => ({ steer: 0, brake: true, door: !p.foot })); for (let i = 0; i < 5; i++) { p.hurtPause = 0; p.hurt(20, g); } g.simulate(0.1, brake); out.ko = g.reason;`);
   check(r.stand === 'geschnappt' && r.warned > 2, 'stehen bleiben: geschnappt mit Vorwarnung', `${r.warned.toFixed(1)} s Balken`);
@@ -194,6 +197,7 @@ async function onFoot() {
   check(r.drowned, 'Verfolger versinken auch und zählen');
   check(r.tub, 'die Badewanne schwimmt');
   check(r.power === 'true,true,false,true,2' && r.shield && r.powerOff === 0, 'Power-ups: höchstens zwei, Schild schützt', r.power);
+  check(r.crew === 2 && r.back, 'Polizisten steigen wieder ein und jagen weiter');
   check(r.ko === 'ausgeknockt', 'keine Herzen mehr: ausgeknockt');
   check(errors.length === 0, 'Zu Fuß: keine Fehlermeldungen', errors.join(' | '));
 }
@@ -224,8 +228,12 @@ async function driving() {
   await page.waitForTimeout(500);
   check(await get('rowdy.player.car.v.steer') > 0.3, 'Tastatur: A lenkt links');
   await page.keyboard.up('KeyA');
+  check(await get("rowdy.sound.ctx.state") === 'running', 'der Ton läuft nach der ersten Eingabe');
   await page.keyboard.press('KeyP');
   check(await get('rowdy.state') === 'pause', 'Tastatur: P macht Pause');
+  check(await page.waitForFunction(() => rowdy.sound.ctx.state === 'suspended', null, { timeout: 4000 }).then(() => true, () => false), 'in der Pause ist es still');
+  await get("document.querySelector('#pausenbild [data-schalter=music]').click()");
+  check(await get('rowdy.saved.settings.music') === false && await get("document.querySelector('#einstellungen [data-schalter=music]').getAttribute('aria-checked')") === 'false', 'Musik lässt sich einzeln ausschalten');
   await page.keyboard.press('KeyP');
   await get(`Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange'))`);
   check(await get('rowdy.state') === 'pause', 'App wechseln macht Pause');

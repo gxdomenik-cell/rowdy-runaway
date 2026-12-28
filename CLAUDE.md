@@ -204,6 +204,6 @@ Motor (Tonhöhe nach Tempo), Sirenen (Lautstärke nach Abstand), Crashs, Explosi
 - [x] Etappe 3: Zu Fuß
 - [x] Etappe 4: Welt
 - [x] Etappe 5: Sammeln
-- [ ] Etappe 6: Ton und Feinschliff
+- [x] Etappe 6: Ton und Feinschliff
 - [ ] Etappe 7: Veröffentlichen
 - [ ] Etappe 8: Bestenliste

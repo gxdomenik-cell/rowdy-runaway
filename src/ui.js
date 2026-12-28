@@ -18,7 +18,7 @@ export class Ui {
     this.shown = {};
     this.floats = [];
     this.project = () => ({ x: 0, y: 0 });
-    this.onPause = this.onResume = this.onRestart = this.onResize = this.onDoor = this.onBack = this.onGarage = this.onMissions = () => {};
+    this.onPause = this.onResume = this.onRestart = this.onResize = this.onDoor = this.onBack = this.onGarage = this.onMissions = this.onSettings = this.onSwitch = () => {};
     $('pause').addEventListener('click', () => this.onPause());
     $('weiter').addEventListener('click', () => this.onResume());
     $('neu').addEventListener('click', () => {
@@ -26,6 +26,7 @@ export class Ui {
       this.onRestart();
     });
     for (const b of document.querySelectorAll('[data-geh]')) b.addEventListener('click', () => this[b.dataset.geh]());
+    for (const b of document.querySelectorAll('[data-schalter]')) b.addEventListener('click', () => this.onSwitch(b.dataset.schalter));
     // Sofort beim Aufsetzen des Fingers, nicht erst beim Loslassen
     $('tuer').addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -78,6 +79,10 @@ export class Ui {
     this.setLevel(level);
     this.announce('');
     this.note('');
+  }
+
+  switches(settings) {
+    for (const b of document.querySelectorAll('[data-schalter]')) b.setAttribute('aria-checked', settings[b.dataset.schalter]);
   }
 
   pause(on) {

@@ -28,7 +28,7 @@ const keep = () => testRun || save.store(saved);
 const view = new View(ui.canvas), { scene } = view;
 const world = new World(scene), effects = new Effects(scene), player = new Player(scene), enemies = new Enemies(scene);
 const traffic = new Traffic(scene), people = new People(scene), attacks = new Attacks(scene), pickups = new Pickups(scene);
-const sound = new Sound();
+const sound = new Sound(saved.settings);
 const input = new Input(ui.stage, (x, y) => ui.toStage(x, y));
 const freshRound = () => ({ money: 0, smashed: 0, destroyed: 0, combo: 0, comboLeft: 0, stats: {}, biomes: new Set(), secrets: new Set(), warned: false });
 
@@ -252,12 +252,14 @@ function pause() {
   if (g.state !== 'ride') return;
   g.state = 'pause';
   input.release();
+  sound.sleep();
   ui.pause(true);
 }
 function resume() {
   if (g.state !== 'pause') return;
   g.state = 'ride';
   input.release();
+  sound.wake();
   ui.pause(false);
 }
 
@@ -291,8 +293,35 @@ ui.onMissions = () => {
 };
 ui.onPause = pause;
 ui.onResume = resume;
-ui.onRestart = restart;
-document.addEventListener('visibilitychange', () => document.hidden && pause());
+ui.onRestart = () => {
+  sound.wake();
+  restart();
+};
+ui.onSettings = () => ui.show('einstellungen');
+/** Schalter für Musik, Geräusche und Schatten */
+ui.onSwitch = (name) => {
+  saved.settings[name] = !saved.settings[name];
+  keep();
+  applySettings();
+  sound.play('klick');
+};
+function applySettings() {
+  ui.switches(saved.settings);
+  sound.apply();
+  if (view.shadows !== saved.settings.shadows) {
+    view.shadows = saved.settings.shadows;
+    view.resize(...view.size);
+  }
+}
+// Handys erlauben Ton erst nach einer Berührung, je nach Gerät beim Aufsetzen oder beim Loslassen
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+  document.addEventListener(type, () => g.state !== 'pause' && !document.hidden && sound.wake(), { passive: true });
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return void (g.state !== 'pause' && sound.ctx && sound.wake());
+  pause();
+  sound.sleep();
+});
 
 // ---------------------------------------------------------------- Zusammenstöße
 function destroy(e) {
@@ -470,10 +499,12 @@ function frame(now) {
   world.update(player.target.x + view.look.x, player.target.z + view.look.z, 1);
   draw(rest / STEP, real);
   ui.update(g, real);
+  sound.update(g);
 }
 
 toMenu();
 ui.measure();
+applySettings();
 ui.ready();
 requestAnimationFrame((now) => {
   last = now;

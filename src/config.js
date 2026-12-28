@@ -1,6 +1,6 @@
 // Alle Zahlen zum Einstellen. Längen in Metern, Zeiten in Sekunden, Tempo in Metern pro Sekunde.
 
-export const VERSION = '0.5.0';
+export const VERSION = '0.6.0';
 
 export const WORLD = {
   tile: 64,            // Kantenlänge einer Kachel
@@ -215,7 +215,7 @@ export const POWERUPS = {
 
 export const MONEY = {
   coin: 1,
-  points: 20,          // für so viele Punkte gibt es am Ende eine Münze dazu
+  points: 15,          // für so viele Punkte gibt es am Ende eine Münze dazu
   secret: 25,          // Geheimort, wenn das Fahrzeug schon freigeschaltet ist
   upgrades: [40, 80, 140], // Preis der drei Ausbaustufen
 };

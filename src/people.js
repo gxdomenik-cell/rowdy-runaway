@@ -98,6 +98,7 @@ export class People {
     }
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
+      if (!p) continue; // steigen mehrere zugleich ein, wird die Liste mitten im Durchlauf kürzer
       p.px = p.x; p.pz = p.z; p.py = p.y;
       p.clock += dt;
       const d = Math.hypot(t.x - p.x, t.z - p.z);

@@ -44,7 +44,7 @@ body {
 
 .schrift { font-family: Bungee, Rubik, system-ui, sans-serif; font-weight: 400; line-height: 1; }
 .nur { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
-#feld[data-zustand=menu] #start, #feld[data-zustand=garage] #garage, #feld[data-zustand=missionen] #missionen,
+#feld[data-zustand=menu] #start, #feld[data-zustand=garage] #garage, #feld[data-zustand=missionen] #missionen, #feld[data-zustand=einstellungen] #einstellungen,
 #feld[data-zustand=fahrt] #anzeige, #feld[data-zustand=pause] #anzeige,
 #feld[data-zustand=pause] #pausenbild, #feld[data-zustand=ende] #ende { visibility: visible; }
 
@@ -241,6 +241,17 @@ body {
 #fehler { position: absolute; left: var(--l); right: var(--r); bottom: var(--u); background: var(--tinte); padding: 10px 14px; border-radius: 10px; font-size: 14px; font-weight: 500; }
 #fehler:empty { display: none; }
 
+/* ---------- Einstellungen ---------- */
+#einstellungen { background: #2b183699; }
+.schalterfeld { position: absolute; left: var(--l); top: calc(var(--o) + 60px); width: min(380px, 60cqw); display: grid; gap: 9px; }
+.schalterfeld p { font-weight: 500; font-size: 14px; padding: 2px 4px; }
+.schalter { height: clamp(46px, 14cqh, 54px); padding: 0 14px 0 17px; border: 0; border-radius: 14px; background: var(--tinte); color: var(--creme); font: 700 16px/1 Rubik, sans-serif; display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; pointer-events: auto; }
+.schalter i { width: 52px; height: 28px; border-radius: 9px; background: #ffffff30; position: relative; flex: none; }
+.schalter i::before { content: ''; position: absolute; left: 4px; top: 4px; width: 20px; height: 20px; border-radius: 6px; background: var(--creme); transition: transform .12s; }
+.schalter[aria-checked=true] i { background: #35d08a; }
+.schalter[aria-checked=true] i::before { transform: translateX(24px); }
+.schalterreihe .schalter { background: #ffffff1a; }
+
 /* ---------- Kleine Bildschirme ---------- */
 @container (max-width: 740px) {
   #leiste { width: 142px; }
@@ -296,6 +307,7 @@ body {
         <div class="geldstand"><i class="muenze"></i><span class="konto">0</span></div>
         <button class="tafelknopf" type="button" data-geh="onGarage"><svg viewBox="0 0 24 24"><path d="M5 4h12l3 7h2v8h-3a3 3 0 0 1-6 0h-2a3 3 0 0 1-6 0H2v-8h1zm2 2.500L5.700 11H11V6.500zM13 6.500V11h4.600l-1.900-4.500z"/></svg>Garage</button>
         <button class="tafelknopf" type="button" data-geh="onMissions"><svg viewBox="0 0 24 24"><path d="M12 1l3.200 7 7.600.700-5.700 5 1.700 7.500L12 17.300 5.200 21.200l1.700-7.500-5.700-5L8.800 8z"/></svg>Missionen<span id="m-zahl" class="zaehler"></span></button>
+        <button class="tafelknopf" type="button" data-geh="onSettings"><svg viewBox="0 0 24 24"><path d="M3 5h9v3H3zm15 0h3v3h-3zM3 16h3v3H3zm9 0h9v3h-9zM13 3h4v7h-4zM7 14h4v7H7z"/></svg>Einstellungen</button>
       </nav>
       <div id="ecke"><div id="rekord"></div><div id="version"></div></div>
       <div id="hilfe" class="hilfe">
@@ -331,9 +343,18 @@ body {
       <div id="missionen-liste"></div>
     </section>
 
+    <section id="einstellungen" class="nur">
+      <div class="kopf">
+        <button class="rund" type="button" data-geh="onBack" aria-label="Zurück"><svg viewBox="0 0 30 30"><path d="M14 3v8h13v8H14v8L2 15z"/></svg></button>
+        <h2 class="schrift">Einstellungen</h2>
+      </div>
+      <div class="schalterfeld"><button class="schalter" type="button" role="switch" data-schalter="music"><span>Musik</span><i></i></button><button class="schalter" type="button" role="switch" data-schalter="sound"><span>Geräusche</span><i></i></button><button class="schalter" type="button" role="switch" data-schalter="shadows"><span>Schatten</span><i></i></button><p>Ruckelt das Spiel? Dann schalte die Schatten aus.</p></div>
+    </section>
+
     <section id="pausenbild" class="nur">
       <h2 class="schrift">Pause</h2>
       <div><button id="weiter" class="knopf" type="button">Weiter</button><button id="neu" class="knopf zwei" type="button">Neu starten</button></div>
+      <div class="schalterreihe"><button class="schalter" type="button" role="switch" data-schalter="music"><span>Musik</span><i></i></button><button class="schalter" type="button" role="switch" data-schalter="sound"><span>Geräusche</span><i></i></button></div>
     </section>
 
     <section id="ende" class="nur">
