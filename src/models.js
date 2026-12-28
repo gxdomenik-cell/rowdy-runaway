@@ -94,6 +94,44 @@ export class Blocks {
     return this.quad([x - a, z + b], [x + a, z + b], [x + a, z - b], [x - a, z - b], y, color, k);
   }
 
+  /** Senkrechte Fläche, zum Beispiel ein Fenster. Mitte x/z, Unterkante y, zeigt nach ry (0 heißt nach +z). */
+  panel(x, y, z, w, h, ry, color) {
+    const [r, g, bl] = rgb(color), c0 = Math.cos(this.ory), s0 = Math.sin(this.ory);
+    const wx = this.ox + x * c0 + z * s0, wz = this.oz - x * s0 + z * c0, a = this.ory + ry, c = (Math.cos(a) * w) / 2, s = (Math.sin(a) * w) / 2;
+    const y0 = this.oy + y, y1 = y0 + h, base = this.count;
+    this.pos.push(wx - c, y0, wz + s, wx + c, y0, wz - s, wx + c, y1, wz - s, wx - c, y1, wz + s);
+    for (let i = 0; i < 4; i++) this.nor.push(Math.sin(a), 0, Math.cos(a)), this.col.push(r, g, bl);
+    this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    this.count += 4;
+    return this;
+  }
+
+  /** Flaches Vieleck am Boden, Punkte [x, z] im Bild gegen den Uhrzeigersinn */
+  poly(pts, y, color) {
+    const [r, g, bl] = rgb(color), base = this.count;
+    for (const p of pts) this.pos.push(p[0], y, p[1]), this.nor.push(0, 1, 0), this.col.push(r, g, bl);
+    for (let i = 2; i < pts.length; i++) this.idx.push(base, base + i - 1, base + i);
+    this.count += pts.length;
+    return this;
+  }
+
+  /** Senkrechte Wand von a nach b, sichtbar von der rechten Seite dieser Linie */
+  wall(a, b, y0, y1, color) {
+    const [r, g, bl] = rgb(color), base = this.count, l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l;
+    this.pos.push(a[0], y0, a[1], b[0], y0, b[1], b[0], y1, b[1], a[0], y1, a[1]);
+    for (let i = 0; i < 4; i++) this.nor.push(nx, 0, nz), this.col.push(r * 0.86, g * 0.86, bl * 0.86);
+    this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    this.count += 4;
+    return this;
+  }
+
+  /** Runde Scheibe am Boden */
+  round(x, z, r, y, color, n = 12) {
+    const at = (i) => [x + Math.sin((i / n) * Math.PI * 2) * r, z + Math.cos((i / n) * Math.PI * 2) * r];
+    for (let i = 0; i < n; i += 2) this.quad([x, z], at(i), at(i + 1), at(i + 2), y, color);
+    return this;
+  }
+
   geometry() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.pos), 3));
@@ -152,6 +190,20 @@ class Kit extends Blocks {
     this.add(x, y - r, z, 0.3 * k ** 0.6, 0.66 * k, 0.54 * k, TYRE, o);
     this.add(x, y - r * 0.82, z, 0.298 * k ** 0.6, 0.54 * k, 0.66 * k, TYRE, o);
     return this.add(x, y - r * 0.45, z, 0.33 * k ** 0.6, 0.3 * k, 0.3 * k, RIM, o);
+  }
+}
+
+/** Bootsrumpf mit spitzem Bug: Länge, Breite, Höhe über dem Wasser, Rumpf, Streifen und Deck */
+function hull(b, l, w, h, color, stripe, deck) {
+  const nose = w * 0.95, z = -nose / 2;
+  b.add(0, -0.5, z, w * 0.9, 0.6, l - nose, tint(color, -0.3)).add(0, 0.02, z, w, h, l - nose, color).add(0, h * 0.62, z, w + 0.1, h * 0.18, l - nose + 0.04, stripe).add(0, h, z, w - 0.36, 0.03, l - nose - 0.36, deck, { shade: 1 });
+  for (const s of [-1, 1]) b.add(s * (w / 2 - 0.09), h, z, 0.18, 0.2, l - nose, color);
+  b.add(0, h, -l / 2 + 0.1, w, 0.2, 0.2, color);
+  const n = 5;
+  for (let i = 0; i < n; i++) { // stufig zulaufend, nach vorn etwas höher
+    const k = Math.sqrt(1 - ((i + 0.6) / n) ** 1.6), q = l / 2 - nose + ((i + 0.5) * nose) / n, up = 0.06 * i;
+    b.add(0, -0.4, q, w * k * 0.9, 0.5, nose / n, tint(color, -0.3)).add(0, 0.02, q, w * k, h + up + 0.14, nose / n + 0.01, color).add(0, h * 0.62 + up * 0.6, q, w * k + 0.1, h * 0.18, nose / n + 0.03, stripe);
+    if (i < 3) b.add(0, h + up + 0.14, q, w * k - 0.4, 0.03, nose / n + 0.02, deck, { shade: 1 });
   }
 }
 
@@ -280,7 +332,44 @@ const SHAPES = {
     b.pair(0.42, 1.2, 0.5, 0.4, 0.08, 0.08, DARK).lamps(0.3, 0.74, 1.66, 1.67, 0.9);
   } },
 
+  // Schiffe. y = 0 ist die Wasserlinie
+  flitzwelle: { wheels: [0, []], build(b, c) {
+    hull(b, 5.2, 2, 0.75, CREAM, c.m === '#fdf6e6' ? '#12a5b5' : c.m, '#c98a5b');
+    b.add(0, 0.75, 0.9, 1.5, 0.14, 1.5, CREAM).add(0, 0.86, 0.35, 1.5, 0.44, 0.12, GLASS_LIGHT, { rx: -0.4 }).pair(0.42, 0.62, -0.5, 0.6, 0.34, 0.6, '#f0394d').pair(0.42, 0.9, -0.78, 0.6, 0.42, 0.16, '#d92f42').add(0, 0.62, -1.7, 1.5, 0.3, 0.6, '#f0394d');
+    b.pair(0.4, 0.3, -2.75, 0.46, 0.8, 0.5, DARK).pair(0.4, 1.02, -2.75, 0.5, 0.2, 0.6, '#f0394d').add(0, 0.9, 1.9, 0.1, 0.5, 0.1, DARK).add(0, 1.3, 1.75, 0.06, 0.3, 0.4, '#ffc933');
+  } },
+  krabbe: { wheels: [0, []], build(b, c) {
+    hull(b, 8.6, 3, 1.1, c.m, CREAM, '#b57a48');
+    b.add(0, 0.95, -1.7, 2, 1.7, 2.3, '#fdf6e6').add(0, 1.75, -0.53, 1.7, 0.6, 0.06, GLASS).pair(1.01, 1.75, -1.7, 0.05, 0.6, 1.7, GLASS).add(0, 2.65, -1.7, 2.4, 0.2, 2.7, '#f0394d').add(0, 2.85, -2.3, 0.5, 0.9, 0.5, DARK).add(0, 3.6, -2.3, 0.6, 0.16, 0.6, '#f0394d');
+    b.add(0, 0.95, 0.7, 0.24, 4, 0.24, '#8d5b37').add(0, 3.7, 1.7, 0.16, 0.16, 2.4, '#8d5b37', { rx: 0.35 }).add(0, 1.9, 2.5, 0.05, 2.2, 0.05, DARK).add(0, 1.2, 2.5, 1.1, 0.7, 0.9, '#e0b84a').add(0, 1.8, 2.5, 0.9, 0.24, 0.7, '#ff8a2a');
+    b.add(-0.8, 0.95, 1.3, 0.8, 0.5, 0.8, '#8d5b37').add(0.8, 0.95, 1.4, 0.7, 0.4, 0.7, '#4fae4a').add(0.75, 0.95, 0.2, 0.9, 0.6, 0.7, '#c98a4b').add(0, 0.95, -3.5, 1.6, 0.5, 0.7, '#c98a4b').pair(1.5, 0.5, 1, 0.24, 0.5, 0.5, TYRE).pair(1.5, 0.5, -1.4, 0.24, 0.5, 0.5, TYRE);
+    b.add(0, 4.75, 0.7, 0.06, 0.4, 0.7, '#ffc933');
+  } },
+  bertha: { wheels: [0, []], build(b, c) {
+    hull(b, 15.5, 4.8, 2, c.m, '#fdf6e6', '#7d7788');
+    const box = ['#12a5b5', '#ffb02e', '#4fae4a', '#7a4fe0', '#ff86ae', '#38a7f0'];
+    for (let i = 0; i < 3; i++) for (const s of [-1, 1]) for (let h = 0; h < (i === 1 ? 2 : s + i > 1 ? 1 : 2); h++) {
+      const col = box[(i * 2 + (s > 0 ? 1 : 0) + h * 3) % 6], x = s * 1.06, z = 4 - i * 3.1, y = 1.85 + h * 1.5;
+      b.add(x, y, z, 1.95, 1.45, 2.9, col).add(x, y + 1.45, z, 1.75, 0.06, 2.7, tint(col, 0.2));
+      for (let q = -1; q <= 1; q++) b.add(x + s * 0.99, y + 0.15, z + q * 0.9, 0.05, 1.15, 0.18, tint(col, -0.2));
+    }
+    b.add(0, 1.85, -5.4, 3.9, 2.6, 2.6, '#fdf6e6').add(0, 4.45, -5.2, 4.7, 1.2, 1.9, '#fdf6e6').add(0, 4.7, -4.22, 4.3, 0.6, 0.08, GLASS).add(0, 5.65, -5.2, 5, 0.2, 2.2, c.m);
+    for (const y of [2.3, 3.2]) for (let i = -1; i <= 1; i++) b.add(i * 1.1, y, -4.07, 0.6, 0.5, 0.06, GLASS).pair(1.97, y, -5.4 + i * 0.8, 0.05, 0.5, 0.5, GLASS);
+    b.add(0, 4.45, -6.9, 1.2, 2.2, 1.1, c.m).add(0, 5.9, -6.9, 1.24, 0.4, 1.14, '#fdf6e6').add(0, 6.65, -6.9, 0.9, 0.1, 0.8, DARK).add(0, 5.85, -5, 0.14, 1.6, 0.14, DARK).add(0, 1.95, 6.3, 0.8, 0.6, 0.8, '#ffc933').pair(1.2, 1.95, 5.8, 0.3, 0.5, 0.3, DARK);
+  } },
+  ente: { wheels: [0, []], build(b, c) {
+    b.disc(0, -0.3, -0.2, 1.45, 0.9, c.m).add(0, -0.3, 0, 2.1, 1.5, 4, c.m).add(0, 1.1, -0.4, 1.8, 0.3, 3, c.l).pair(1.2, 0.35, -0.5, 0.45, 0.75, 2.4, c.l).pair(1.3, 0.6, -1.5, 0.3, 0.4, 0.9, c.d);
+    b.add(0, 0.7, -2.2, 1.3, 0.9, 0.9, c.m).add(0, 1.4, -2.5, 0.9, 0.5, 0.6, c.l).add(0, 1.1, 1.2, 1.2, 1, 1.2, c.m).add(0, 1.8, 1.3, 1.6, 1.35, 1.6, c.l).add(0, 3.15, 1.25, 1.2, 0.2, 1.2, c.l).add(0, 3.35, 1.1, 0.3, 0.3, 0.4, c.m);
+    b.add(0, 2.05, 2.3, 1.2, 0.34, 0.8, '#ff8a2a').add(0, 1.9, 2.2, 0.9, 0.18, 0.6, '#e26f16').pair(0.52, 2.45, 2.11, 0.34, 0.42, 0.06, '#ffffff').pair(0.5, 2.5, 2.15, 0.2, 0.28, 0.06, DARK).add(0, 1.4, -0.5, 1, 0.3, 1.1, '#5a3550').add(0, 1.5, -1, 1, 0.6, 0.2, '#f0394d');
+  } },
+
   // Verfolger: eigene Farben, keine Schriftzüge
+  wasserstreife: { wheels: [0, []], lamps: [2.35, -0.5, 0.42], build(b) {
+    const m = '#4b2f8f', w = '#fdf6e6';
+    hull(b, 6, 2.3, 0.85, m, '#d8f24a', '#6a5a9a');
+    b.add(0, 0.75, -0.4, 1.7, 0.55, 2.2, w).add(0, 1.3, -0.4, 1.6, 0.7, 1.9, GLASS).add(0, 1.38, 0.58, 1.3, 0.54, 0.06, GLASS_LIGHT).pair(0.76, 1.3, 0.5, 0.12, 0.7, 0.12, w).pair(0.76, 1.3, -1.3, 0.12, 0.7, 0.12, w).add(0, 2, -0.4, 1.9, 0.14, 2.3, w).add(0, 2.14, -0.5, 1.3, 0.22, 0.4, DARK);
+    b.add(0, 0.75, 1.5, 0.5, 0.4, 0.5, '#35206b').add(0, 2.1, -1.2, 0.08, 1.2, 0.08, DARK).pair(0.45, 0.3, -3.1, 0.5, 0.9, 0.5, DARK).pair(0.45, 1.1, -3.1, 0.54, 0.2, 0.6, '#d8f24a').add(0, 0.75, -2.2, 1.6, 0.4, 0.3, '#35206b');
+  } },
   streife: { wheels: [0.84, [1.34, -1.34]], lamps: [1.56, 0.1, 0.38], build(b) {
     const m = '#4b2f8f', w = '#fdf6e6';
     b.add(0, 0.36, 0, 1.84, 0.46, 4.1, m).add(0, 0.28, 0, 1.7, 0.2, 4.24, DARK).add(0, 0.82, 1.42, 1.72, 0.1, 1.1, m).add(0, 0.82, -1.62, 1.72, 0.12, 0.8, m);
@@ -426,62 +515,92 @@ const HATS = {
   koch: (b, c) => b.add(0, 1.84, 0, 0.5, 0.22, 0.5, c).add(0, 2.06, 0, 0.7, 0.3, 0.7, c),
   huhn: (b, c) => b.add(0, 1.34, 0, 0.66, 0.66, 0.62, c).add(0, 1.98, 0.02, 0.14, 0.22, 0.4, '#f0394d').add(0, 1.48, 0.38, 0.22, 0.14, 0.24, '#ff9a2a').pair(0.18, 1.66, 0.32, 0.1, 0.12, 0.04, '#2a2433'),
   robo: (b, c) => b.add(0, 1.34, 0, 0.62, 0.58, 0.56, c).add(0, 1.5, 0.29, 0.48, 0.2, 0.04, '#26324f').pair(0.13, 1.55, 0.32, 0.1, 0.1, 0.03, '#7dffda', { shade: 1 }).add(0, 1.92, 0, 0.08, 0.3, 0.08, '#c9c3d2').add(0, 2.2, 0, 0.18, 0.18, 0.18, '#f0394d', { shade: 1 }),
-  taucher: (b, c) => b.add(0, 1.78, 0, 0.6, 0.14, 0.56, c).add(0, 1.5, 0.3, 0.52, 0.24, 0.08, '#8fd0ff').add(0.36, 1.4, 0.1, 0.08, 0.7, 0.08, '#ff9a2a').add(0, 0.8, -0.32, 0.44, 0.56, 0.24, '#ffc933'),
+  taucher: (b, c) => b.add(0, 1.78, 0, 0.62, 0.14, 0.58, c).add(0, 1.47, 0.29, 0.52, 0.24, 0.08, '#8fd0ff').add(0.36, 1.4, 0.1, 0.08, 0.7, 0.08, '#ff9a2a').pair(0.3, 1.5, 0, 0.05, 0.12, 0.5, '#2a2433'),
   haare: (b, c) => b.add(0, 1.76, -0.04, 0.6, 0.18, 0.56, c).add(0, 1.44, -0.27, 0.6, 0.42, 0.1, c),
   zylinder: (b, c) => b.add(0, 1.84, 0, 0.8, 0.08, 0.8, c).add(0, 1.92, 0, 0.52, 0.5, 0.52, c).add(0, 1.94, 0, 0.54, 0.12, 0.54, '#f0394d'),
 };
 
-/** look: { skin, top, legs, hat: [Art, Farbe], extra } */
-export function makeFigure(look, scale = 1.4) {
-  const id = JSON.stringify(look);
-  const root = new THREE.Group(), tilt = new THREE.Group();
-  const body = mesh(solid(`${id}body`, (b) => {
-    b.add(0, 0.68, 0, 0.62, 0.62, 0.38, look.top).add(0, 0.66, 0, 0.64, 0.1, 0.4, look.belt || tint(look.top, -0.3)).add(0, 1.32, 0, 0.52, 0.5, 0.48, look.skin).pair(0.13, 1.56, 0.24, 0.08, 0.1, 0.03, '#2a2433').add(0, 1.42, 0.24, 0.18, 0.05, 0.03, '#a8443f');
-    if (look.stripe) b.add(0, 0.96, 0, 0.64, 0.1, 0.4, look.stripe);
+// Jede Haltung ist ein fertiges Modell. Beim Laufen wird wie im Daumenkino zwischen 16 Bildern gewechselt,
+// das kostet pro Figur nur einen einzigen Zeichenbefehl.
+const FRAMES = { lauf: 16, geh: 12, schwimm: 10, steh: 1, benommen: 1 };
+const M = new THREE.Matrix4(), J = new THREE.Matrix4(), E = new THREE.Euler(), V = new THREE.Vector3();
+
+/** Gelenk: hängt an parent, sitzt bei x/y/z und ist um rx (vor/zurück), ry und rz gedreht */
+function joint(parent, x, y, z, rx = 0, ry = 0, rz = 0) {
+  return new THREE.Matrix4().multiplyMatrices(parent, J.makeRotationFromEuler(E.set(rx, ry, rz)).setPosition(x, y, z));
+}
+function posed(b, m, draw) {
+  const from = b.pos.length;
+  draw(b);
+  for (let i = from; i < b.pos.length; i += 3) {
+    V.set(b.pos[i], b.pos[i + 1], b.pos[i + 2]).applyMatrix4(m).toArray(b.pos, i);
+    V.set(b.nor[i], b.nor[i + 1], b.nor[i + 2]).transformDirection(m).toArray(b.nor, i);
+  }
+}
+function drawFigure(b, look, mode, n) {
+  const p = (n / FRAMES[mode]) * Math.PI * 2, run = mode === 'lauf', walk = mode === 'geh', swim = mode === 'schwimm', out = mode === 'benommen';
+  const power = run ? 1 : walk ? 0.5 : 0, shoe = look.shoes || '#fdf6e6', hands = look.gloves || look.skin, dark = tint(look.legs, -0.25);
+  const lean = run ? 0.26 : walk ? 0.05 : swim ? 1.25 : 0, twist = Math.sin(p) * 0.22 * power;
+  const hipY = 0.76 + (run ? 0.03 + Math.abs(Math.sin(p)) * 0.13 : walk ? Math.abs(Math.sin(p)) * 0.03 : swim ? -0.35 + Math.sin(p) * 0.04 : 0);
+  const hip = joint(M.identity(), 0, hipY, 0, lean * 0.35, twist * 0.7), chest = joint(hip, 0, 0.1, 0, lean * 0.65, -twist * 1.7);
+  posed(b, hip, () => b.add(0, -0.1, 0, 0.5, 0.26, 0.34, look.legs).add(0, 0.08, 0, 0.52, 0.08, 0.36, dark).add(0, 0.09, 0.18, 0.12, 0.07, 0.02, '#ffc933'));
+  posed(b, chest, () => {
+    b.add(0, 0.05, 0, 0.54, 0.26, 0.34, look.top).add(0, 0.28, 0, 0.62, 0.26, 0.38, look.top);
+    if (look.stripe) b.add(0, 0.27, 0, 0.635, 0.1, 0.395, look.stripe);
+    b.add(0, 0.52, 0, 0.34, 0.06, 0.3, tint(look.top, -0.2));
+    if (look.hat[0] === 'taucher') b.add(0, 0.06, -0.3, 0.42, 0.5, 0.22, '#ffc933').add(0, 0.56, -0.3, 0.12, 0.1, 0.12, DARK);
+  });
+  const head = joint(chest, 0, 0.55, 0.02, swim ? -1.05 : -lean * 0.8, twist * 1.1);
+  head.multiply(M.makeTranslation(0, -1.3, 0));
+  posed(b, head, () => {
+    b.add(0, 1.3, 0, 0.56, 0.52, 0.5, look.skin).add(0, 1.44, 0.27, 0.1, 0.1, 0.06, tint(look.skin, -0.12));
+    b.pair(0.14, 1.5, 0.25, 0.13, 0.15, 0.03, '#ffffff', { shade: 1 }).pair(0.13, out ? 1.55 : 1.51, 0.27, 0.07, out ? 0.03 : 0.11, 0.02, '#2a2433').pair(0.14, 1.67, 0.26, 0.15, 0.035, 0.03, '#4a3328');
+    b.add(0, 1.36, 0.25, run ? 0.2 : 0.16, run ? 0.07 : 0.04, 0.03, '#8f3340').pair(0.29, 1.46, 0, 0.06, 0.13, 0.12, tint(look.skin, -0.08));
     HATS[look.hat[0]](b, look.hat[1]);
-  }), blockMaterial, true);
-  tilt.add(body);
-  const limb = (x, y, w, h, color, tip) => {
-    const m = mesh(solid(`limb${w}${h}${color}${tip}`, (b) => b.add(0, -h, 0, w, h, w, color).add(0, -h, 0.04, w + 0.02, 0.15, w + 0.1, tip)));
-    m.position.set(x, y, 0);
-    tilt.add(m);
-    return m;
-  };
-  const legs = [limb(-0.16, 0.7, 0.24, 0.7, look.legs, '#2a2433'), limb(0.16, 0.7, 0.24, 0.7, look.legs, '#2a2433')];
-  const arms = [limb(-0.41, 1.26, 0.18, 0.56, look.top, look.skin), limb(0.41, 1.26, 0.18, 0.56, look.top, look.skin)];
-  root.add(tilt);
+  });
+  for (const s of [-1, 1]) {
+    const q = s < 0 ? p : p + Math.PI, fwd = Math.cos(q); // fwd > 0: Bein schwingt gerade nach vorn
+    // Bein: beim Vorschwingen stark angewinkelt, beim Abdrücken gestreckt
+    const thigh = run ? 0.3 + Math.sin(q) * 0.98 : walk ? 0.06 + Math.sin(q) * 0.5 : swim ? -0.1 + Math.sin(q * 2) * 0.35 : 0;
+    const knee = run ? 0.3 + Math.max(0, Math.cos(q + 0.55)) * 1.5 : walk ? 0.08 + Math.max(0, fwd) * 0.6 : swim ? 0.35 - Math.cos(q * 2) * 0.25 : 0;
+    const upper = joint(hip, s * 0.14, -0.04, 0, -thigh, 0, out ? s * 0.4 : 0), lower = joint(upper, 0, -0.34, 0, knee);
+    posed(b, upper, () => b.add(0, -0.36, 0, 0.23, 0.4, 0.26, look.legs));
+    posed(b, lower, () => b.add(0, -0.24, 0, 0.2, 0.28, 0.22, look.bare ? look.skin : dark));
+    const foot = joint(lower, 0, -0.27, 0, run ? clamped(knee * 0.35 - thigh * 0.2) : swim ? 0.9 : 0);
+    posed(b, foot, () => b.add(0, -0.11, 0.06, 0.23, 0.15, 0.4, shoe).add(0, -0.13, 0.06, 0.245, 0.05, 0.42, '#2a2433').add(0, -0.02, 0.0, 0.235, 0.05, 0.14, tint(shoe, -0.3)));
+    // Arm: schwingt gegen das Bein, der Ellbogen bleibt angewinkelt
+    const arm = run ? -0.1 - Math.sin(q) * 1.15 : walk ? -Math.sin(q) * 0.5 : swim ? 2.6 - ((Math.sin(q) + 1) / 2) * 2.4 : 0.05;
+    const elbow = run ? 1.45 - Math.sin(q) * 0.35 : walk ? 0.3 : swim ? 0.3 : 0.15;
+    const shoulder = joint(chest, s * 0.37, 0.47, 0, -arm, 0, s * (out ? 1.25 : run ? 0.16 : 0.09)), fore = joint(shoulder, 0, -0.26, 0, -elbow, 0, run ? -s * 0.35 : 0);
+    posed(b, shoulder, () => b.add(0, -0.28, 0, 0.18, 0.36, 0.2, tint(look.top, -0.06)));
+    posed(b, fore, () => b.add(0, -0.2, 0, 0.15, 0.22, 0.16, look.sleeve || look.skin).add(0, -0.33, 0, 0.18, 0.16, 0.19, hands));
+  }
+}
+const clamped = (v) => Math.max(-0.6, Math.min(0.6, v));
+
+/** look: { skin, top, legs, hat: [Art, Farbe], stripe, shoes, gloves } */
+export function makeFigure(look, scale = 1.4) {
+  const id = JSON.stringify(look), root = new THREE.Group(), frame = (mode, n) => solid(`${id}${mode}${n}`, (b) => drawFigure(b, look, mode, n));
+  const body = mesh(frame('steh', 0), blockMaterial, true);
+  root.add(body);
   root.scale.setScalar(scale);
+  let clock = Math.random(), last = 0;
   return {
-    root, tilt, body,
-    /** mode: 'lauf', 'steh', 'schwimm', 'benommen' */
-    pose(mode, t, speed = 1) {
-      const swing = mode === 'lauf' ? Math.sin(t * 15) * 0.95 * speed : mode === 'schwimm' ? Math.sin(t * 9) * 0.5 : 0;
-      legs[0].rotation.x = swing;
-      legs[1].rotation.x = -swing;
-      const up = mode === 'schwimm' ? -2.6 : 0;
-      arms[0].rotation.x = up - swing;
-      arms[1].rotation.x = up + swing;
-      arms[0].rotation.z = mode === 'benommen' ? -1 : 0;
-      arms[1].rotation.z = mode === 'benommen' ? 1 : 0;
-      tilt.rotation.x = mode === 'schwimm' ? 1.1 : mode === 'lauf' ? 0.16 : mode === 'benommen' ? -Math.PI / 2 : 0;
-      tilt.position.y = mode === 'schwimm' ? -0.75 : mode === 'benommen' ? 0.2 : Math.abs(swing) * 0.12;
+    root, body,
+    /** mode: 'lauf', 'steh', 'schwimm', 'benommen'. t: Uhr, pace: Tempo in Metern pro Sekunde */
+    pose(mode, t, pace = 0) {
+      const dt = Math.max(0, Math.min(0.1, t - last)), lying = mode === 'benommen';
+      last = t;
+      if (mode === 'lauf' && pace < 4) mode = 'geh';
+      clock = (clock + dt * (mode === 'lauf' ? pace / (2.5 * scale) : mode === 'geh' ? pace / (1.25 * scale) : 1.1)) % 1; // eine Runde sind zwei Schritte
+      body.geometry = frame(mode, Math.floor(clock * FRAMES[mode]) % FRAMES[mode]);
+      body.rotation.x = lying ? -Math.PI / 2 : 0;
+      body.position.y = lying ? 0.25 : mode === 'schwimm' ? -0.62 + Math.sin(t * 3) * 0.05 : 0;
     },
     cover(dark) {
-      for (const m of [body, ...legs, ...arms]) m.material = dark ? shadowy : blockMaterial;
+      body.material = dark ? shadowy : blockMaterial;
     },
   };
-}
-
-/** Pfeil, der den Spieler hinter Gebäuden zeigt */
-export function makeArrow() {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, depthTest: false, transparent: true, emissive: '#c0392b', emissiveIntensity: 0.25 });
-  const m = mesh(solid('arrow', (b) => {
-    const o = { shade: 1 }, c = '#fff6dc';
-    b.add(0, 1.6, 0, 0.7, 1.3, 0.7, c, o).add(0, 1, 0, 1.9, 0.62, 1.9, c, o).add(0, 0.4, 0, 1.2, 0.62, 1.2, c, o).add(0, 0, 0, 0.5, 0.42, 0.5, c, o);
-  }), mat);
-  m.renderOrder = 10;
-  m.visible = false;
-  return m;
 }
 
 /** Einzelnes Teil aus Quadern, zum Beispiel für Sperren, Power-ups und Geschosse */

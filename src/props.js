@@ -202,39 +202,6 @@ export function palm(b, x, z, rand) {
 }
 
 // ---------------------------------------------------------------- Stadt
-const HOUSE = ['#e8785a', '#f0b557', '#5fa8b8', '#d9cdbb', '#8a78c2', '#e39aa9', '#6fae8f', '#c9574e'];
-/** Stadthaus, immer entlang der Achsen. Fenster nur auf den zwei Seiten, die man sieht. */
-export function building(b, x, z, w, d, rand) {
-  const wall = HOUSE[Math.floor(rand() * HOUSE.length)], floors = 1 + Math.floor(rand() * 2.99), fh = 2.9, h = floors * fh + 0.4;
-  const trim = '#fdf3df', glass = '#2f3d63';
-  b.place(x, z, 0);
-  b.box(0, 0, 0, w, h, d, wall);
-  b.box(0, 0, 0, w + 0.3, 0.35, d + 0.3, '#8f8896');
-  for (let f = 0; f < floors; f++) {
-    const y = f * fh, shop = f === 0 && floors > 1;
-    for (const side of [0, 1]) { // 0: Seite nach +z, 1: Seite nach +x
-      const len = side ? d : w, out = (side ? w : d) / 2, n = Math.max(2, Math.floor(len / 2.6)), gap = len / n;
-      for (let i = 0; i < n; i++) {
-        const u = -len / 2 + (i + 0.5) * gap, lit = rand() < 0.16, ww = shop ? gap * 0.82 : gap * 0.56, hh = shop ? 1.9 : 1.4, yy = y + (shop ? 0.45 : 1);
-        const put = (o, yb, a, c, e, color) => (side ? b.box(out + o, yb, u, e, c, a, color, { shade: 1 }) : b.box(u, yb, out + o, a, c, e, color, { shade: 1 }));
-        put(0.02, yy - 0.1, ww + 0.26, hh + 0.2, 0.12, trim);
-        put(0.06, yy, ww, hh, 0.12, lit ? '#ffd873' : glass);
-      }
-      if (shop) {
-        const c = ['#f0394d', '#12a5b5', '#ffb02e', '#4fae4a'][Math.floor(rand() * 4)];
-        if (side) b.box(out + 0.6, 2.55, 0, 1.3, 0.22, len - 0.8, c, { bottom: true });
-        else b.box(0, 2.55, out + 0.6, len - 0.8, 0.22, 1.3, c, { bottom: true });
-      }
-    }
-    if (f) b.box(0, y - 0.05, 0, w + 0.16, 0.16, d + 0.16, trim, { bottom: true, shade: 1 });
-  }
-  b.box(0, h, 0, w + 0.4, 0.4, d + 0.4, trim, { bottom: true }).box(0, h + 0.4, 0, w - 0.4, 0.02, d - 0.4, '#8f8896');
-  // Dachaufbauten
-  if (rand() < 0.7) b.box(-w * 0.2, h + 0.4, -d * 0.18, 1.8, 1, 1.5, '#b9b3bd').box(-w * 0.2, h + 1.4, -d * 0.18, 1.2, 0.16, 1, '#5b5470');
-  if (rand() < 0.45) b.box(w * 0.22, h + 0.4, d * 0.1, 2.2, 0.5, 2.6, '#4f9a3a').box(w * 0.22, h + 0.4, d * 0.1, 2.5, 0.25, 2.9, '#8d5b37');
-  return { x, z, hw: w / 2 + 0.1, hd: d / 2 + 0.1, ry: 0, top: h + 0.8, kind: 'house' };
-}
-
 export function container(b, x, z, ry, rand) {
   const c = ['#2f7fd6', '#e2683d', '#3f8f5b', '#ffb02e'][Math.floor(rand() * 4)];
   b.place(x, z, ry);
@@ -320,43 +287,47 @@ export function logs(b, x, z, ry) {
   return { r: 1, loss: 0.13 };
 }
 
-// ---------------------------------------------------------------- Geheimorte
-/** Zeichnet die Kulisse um das besondere Fahrzeug und liefert die festen Körper. */
-export function shrine(b, biome, x, z) {
-  const solids = [], post = (dx, dz, w, h, d, color) => {
-    b.place(x, z, 0).box(dx, 0, dz, w, h, d, color);
-    solids.push({ x: x + dx, z: z + dz, hw: w / 2, hd: d / 2, ry: 0, top: h, kind: 'house' });
-  };
-  b.place(x, z, 0);
-  if (biome === 'wueste') {
-    b.box(0, 0, 0, 13, 0.06, 13, '#ffe0a0', { shade: 1 }).box(0, 0.06, 0, 9, 0.04, 9, '#ffc933', { shade: 1 });
-    for (const [dx, dz] of [[-6, -6], [6, -6], [-6, 6], [6, 6]]) {
-      post(dx, dz, 1.3, 4.6, 1.3, '#e8c07a');
-      b.box(dx, 0, dz, 1.8, 0.5, 1.8, '#c98a4b').box(dx, 4.6, dz, 1.9, 0.5, 1.9, '#c98a4b', { bottom: true }).box(dx, 5.1, dz, 0.9, 0.9, 0.9, '#ffc933');
-    }
-    b.box(0, 4.7, -6, 11, 0.7, 1.2, '#c98a4b', { bottom: true }).box(0, 5.4, -6, 2.4, 1, 1.3, '#ffc933');
-  } else if (biome === 'stadt') {
-    b.box(0, 0, 0, 13, 0.06, 11, '#c94f7c', { shade: 1 }).box(0, 0.06, 0, 11.6, 0.04, 9.6, '#e39aa9', { shade: 1 }).box(0, 0.1, 0, 8, 0.03, 6.4, '#c94f7c', { shade: 1 });
-    post(-5.6, -4, 1.4, 2.8, 0.8, '#8d5b37');
-    post(5.6, -4, 0.9, 0.9, 0.9, '#8d5b37');
-    b.box(5.6, 0.9, -4, 0.16, 1.6, 0.16, '#4a4158').box(5.6, 2.3, -4, 1.2, 0.9, 1.2, '#ffe9a0', { bottom: true, shade: 1 });
-    post(0, 5.4, 4.4, 0.5, 0.9, '#6f4528');
-    b.box(0, 0.5, 5.4, 3.8, 2.2, 0.4, '#2a2433').box(0, 0.7, 5.62, 3.4, 1.8, 0.04, '#7fd8f0', { shade: 1 }).box(0, 0.7, 5.18, 3.4, 1.8, 0.04, '#7fd8f0', { shade: 1 });
-  } else if (biome === 'land') {
-    b.box(0, 0, 0, 13, 0.06, 13, '#d9c08a', { shade: 1 });
-    for (const [dx, dz] of [[-5.5, -5], [5.5, -5], [-5.5, 5]]) {
-      post(dx, dz, 1.6, 0.9, 3, '#b57a48');
-      b.box(dx, 2.6, dz, 3.4, 0.3, 3.4, '#f0394d', { bottom: true }).box(dx, 2.9, dz, 2, 0.3, 2, '#fdf6e6').box(dx, 0.9, dz, 0.16, 1.8, 0.16, '#fdf6e6');
-    }
-    post(5.5, 5, 1.6, 1.2, 1.6, '#3a3145');
-    b.box(5.5, 1.2, 5, 1.2, 0.14, 1.2, '#ff7a2f', { shade: 1 }).box(5.2, 1.34, 5, 0.24, 0.2, 0.9, '#8f4a2f').box(5.8, 1.34, 5, 0.24, 0.2, 0.9, '#8f4a2f');
-  } else {
-    b.box(0, 0, 0, 13, 0.06, 13, '#c4ebf5', { shade: 1 });
-    for (let i = 0; i < 7; i++) {
-      const a = Math.PI * 0.62 + (i / 6) * Math.PI * 1.26;
-      post(Math.sin(a) * 6.6, Math.cos(a) * 6.6, 1.7, 1.6 + (i % 2) * 1.4, 1.7, i % 2 ? '#a9dcef' : '#d4f0fa');
-    }
-    b.box(-5.4, 0, 5.4, 0.2, 3.4, 0.2, '#4a4158').box(-5.4, 2.4, 5.9, 0.08, 0.9, 1.3, '#38a7f0', { bottom: true });
-  }
-  return solids;
+// ---------------------------------------------------------------- Garten, Strand und Meer
+export function hedge(b, x, z, ry) {
+  b.place(x, z, ry);
+  b.box(0, 0, 0, 3, 1.1, 0.8, '#4f9a3a').box(0, 1.1, 0, 2.8, 0.16, 0.6, '#63b047');
+  return { r: 0.5, hw: 1.5, hd: 0.4, ry, loss: 0.07 };
+}
+export function slide(b, x, z, ry) {
+  b.place(x, z, ry);
+  b.box(0, 0, -1.2, 1.2, 2, 1.2, '#f0394d').box(0, 2, -1.2, 1.5, 0.2, 1.5, '#ffc933').box(0, 1, 0.7, 0.9, 0.14, 3, '#38b6ff', { rx: 0.62, bottom: true }).box(1, 0, -1.2, 0.2, 2.6, 0.2, '#ffc933').box(-1, 0, -1.2, 0.2, 2.6, 0.2, '#ffc933');
+  return { r: 1.1, loss: 0.1 };
+}
+export function skull(b, x, z, rand) {
+  b.place(x, z, rand() * 6);
+  b.box(0, 0, 0, 0.8, 0.6, 0.9, '#fbf3e0').box(0, 0, 0.6, 0.5, 0.35, 0.6, '#efe2c4').box(-0.75, 0.4, -0.1, 0.8, 0.2, 0.2, '#e8dcc0').box(0.75, 0.4, -0.1, 0.8, 0.2, 0.2, '#e8dcc0').box(-1.1, 0.5, -0.1, 0.2, 0.4, 0.2, '#e8dcc0').box(1.1, 0.5, -0.1, 0.2, 0.4, 0.2, '#e8dcc0');
+  return { r: 0.6, loss: 0.02 };
+}
+const TOWEL = [['#f0394d', '#fff1cf'], ['#12a5b5', '#fff1cf'], ['#ffb02e', '#ffffff'], ['#7a4fe0', '#ffd9ec']];
+export function umbrella(b, x, z, rand) {
+  const [c, d] = TOWEL[Math.floor(rand() * 4)];
+  b.place(x, z, rand() * 6);
+  b.box(0, 0, 0, 0.14, 2.5, 0.14, '#fdf6e6').box(0, 2.3, 0, 3, 0.24, 1.5, c, { bottom: true }).box(0, 2.31, 0, 1.5, 0.24, 3, d, { bottom: true }).box(0, 2.55, 0, 1.5, 0.24, 1.5, c);
+  b.box(1.6, 0, 0.8, 1, 0.08, 2.2, d).box(1.6, 0.01, 0.8, 1.02, 0.08, 0.5, c);
+  if (rand() < 0.5) b.box(-1.4, 0, 1, 0.6, 0.6, 0.6, '#ffffff').box(-1.4, 0.2, 1, 0.64, 0.2, 0.64, '#f0394d');
+  return { r: 0.8, loss: 0.03 };
+}
+const FLOAT = -0.5; // so tief liegt das Wasser
+export function buoy(b, x, z) {
+  b.place(x, z, 0.4, FLOAT);
+  b.box(0, 0, 0, 1.3, 0.7, 1.3, '#f0394d').box(0, 0.7, 0, 0.8, 0.8, 0.8, '#fdf6e6').box(0, 1.5, 0, 0.5, 0.5, 0.5, '#f0394d').box(0, 2, 0, 0.3, 0.3, 0.3, '#ffe05c', { shade: 1 });
+  return { r: 0.7, loss: 0.05, wet: true };
+}
+export function floe(b, x, z, rand) {
+  const w = 2 + rand() * 2;
+  b.place(x, z, rand() * 3, FLOAT);
+  b.box(0, 0, 0, w, 0.5, w * 0.8, '#e9f6fc').box(w * 0.2, 0.5, 0, w * 0.5, 0.2, w * 0.4, '#ffffff');
+  return { r: 1.2, loss: 0.08, wet: true };
+}
+/** Steg aus Brettern, kommt aus der Karte (piers) */
+export function pier(b, p) {
+  b.place(p.x, p.z, p.ry);
+  b.box(0, -0.12, 0, p.hw * 2, 0.18, p.hd * 2, p.big ? '#a29caa' : '#a8703f', { shade: 1 });
+  for (let z = -p.hd + 0.7; z < p.hd; z += 1.5) b.box(0, 0.06, z, p.hw * 2 + 0.2, 0.05, 0.9, p.big ? '#b9b3bd' : '#bd8450', { shade: 1 });
+  for (let z = -p.hd + 1; z < p.hd + 1; z += 4.5) for (const s of [-1, 1]) b.box(s * p.hw, -0.6, z, 0.5, 1.4, 0.5, p.big ? '#4a4158' : '#6f4528').box(s * p.hw, 0.8, z, 0.56, 0.14, 0.56, '#fdf6e6');
 }

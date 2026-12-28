@@ -209,7 +209,7 @@ export class Sound {
     to(this.rotor.gain.gain, sky > 90 ? 0 : 0.42 * (1 - sky / 90), 0.3);
   }
 
-  /** Musik ein Stück im Voraus planen. Ab Stufe 3 kommt mehr dazu. */
+  /** Musik ein Stück im Voraus planen. Ab drei Sternen kommt mehr dazu. */
   sequence(level) {
     const c = this.ctx, o = this.music;
     if (this.nextBeat < c.currentTime - 0.3) this.nextBeat = c.currentTime + 0.05; // war im Hintergrund
@@ -219,9 +219,9 @@ export class Sound {
       if (BASS[s] !== null && (!calm || s % 4 === 0)) this.tone(o, 'sawtooth', hz(root + BASS[s] + 12), hz(root + BASS[s] + 12), t, STEP * 1.5, 0.34);
       if (KICK[s] && (!calm || s === 0 || s === 8)) this.tone(o, 'sine', 150, 42, t, 0.16, 0.95);
       if (SNARE[s] && !calm) this.hiss(o, 'bandpass', 2200, 1500, t, 0.13, 0.55, 0.7);
-      if (!calm && (s % 2 === 0 || level > 3)) this.hiss(o, 'highpass', 8000, 9000, t, s % 4 === 2 ? 0.07 : 0.03, 0.2);
+      if (!calm && (s % 2 === 0 || level > 2)) this.hiss(o, 'highpass', 8000, 9000, t, s % 4 === 2 ? 0.07 : 0.03, 0.2);
       if (LEAD[i] !== null && (Math.floor(this.beat / STEPS) % 2 || calm || level > 1)) this.tone(o, 'square', hz(LEAD[i]), hz(LEAD[i]), t, STEP * (calm ? 3 : 1.8), calm ? 0.09 : 0.13);
-      if (level > 4 && s % 2 === 0) this.tone(o, 'square', hz(root + 36 + [0, 7, 12, 15][(s / 2) % 4]), hz(root + 36 + [0, 7, 12, 15][(s / 2) % 4]), t, STEP, 0.055);
+      if (level > 3 && s % 2 === 0) this.tone(o, 'square', hz(root + 36 + [0, 7, 12, 15][(s / 2) % 4]), hz(root + 36 + [0, 7, 12, 15][(s / 2) % 4]), t, STEP, 0.055);
       this.beat++;
       this.nextBeat += STEP;
     }

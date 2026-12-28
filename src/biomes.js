@@ -1,324 +1,241 @@
-// Die vier Gegenden: Farben, Bodenarten und was dort steht. k ist der Baukasten einer Kachel (siehe world.js).
+// Farben der Gegenden und was dort wächst und herumsteht. k ist der Baukasten einer Kachel (siehe world.js).
+import * as K from './karte.js';
 import * as P from './props.js';
+import * as H from './haeuser.js';
+import { VEHICLES } from './config.js';
 
 const pick = (rand, list) => list[Math.floor(rand() * list.length)];
-const N = 16; // Felder pro Kachelkante, je 4 m
 
+/** Bodenfarben, je drei Töne von dunkel nach hell. Kleingeschriebene Namen sind auch Untergründe (SURFACES in config.js). */
 export const GROUND = {
-  sand: ['#e79f4c', '#efad59', '#f4ba69'],
-  gras: ['#69a840', '#77b54a', '#86c156'],
+  sand: ['#e59a46', '#eda957', '#f3b766'],
+  strand: ['#f0d391', '#f5dca2', '#f9e5b4'],
+  gras: ['#68aa3f', '#76b64a', '#85c257'],
   feld: ['#96653a', '#a06d40', '#a97546'],
-  schnee: ['#d9e6f1', '#e6eff7', '#f1f7fb'],
+  schnee: ['#d8e5f1', '#e5eef7', '#f1f7fc'],
   eis: ['#93d2e8', '#a4dcee', '#b8e6f4'],
-  pflaster: ['#b3adb9', '#bcb6c1', '#c5bfca'],
-  wasser: ['#2795cb', '#2f9fd4', '#3dabdd'],
+  pflaster: ['#b5aebb', '#beb7c4', '#c7c1cd'],
 };
+/** Wasser von flach nach tief */
+export const WATER = ['#6fd3ea', '#48bbe0', '#2fa4d3', '#268fc4', '#1f7fb6'];
 export const DUST = {
   sand: ['#ffe3b0', '#f9d194', '#fff0cd'],
   gras: ['#d8e6a0', '#c4b27c', '#eaf2c4'],
   feld: ['#c99a68', '#dbb083', '#b58350'],
   schnee: ['#ffffff', '#dcebf7', '#ffffff'],
-  wasser: ['#c9efff', '#8fd4f5', '#ffffff'],
+  wasser: ['#e6fbff', '#a9e4fa', '#ffffff'],
 };
 export const TRACK = { sand: '#b06f34', gras: '#4d8030', feld: '#6d4526', schnee: '#a9bfd3', eis: '#7fbbd3', road: '#2f2a3c', pflaster: '#6d6776' };
+/** Straßenbelag: edge ist der Rand, shoulder der Streifen daneben */
+export const ROAD = {
+  stadt: { road: '#575368', edge: '#efeaf0', shoulder: '#a49eae', line: '#fdf6e6' },
+  wueste: { road: '#5f5872', edge: '#fff0cf', shoulder: '#d08d49', line: '#ffe6ae' },
+  land: { road: '#625c6c', edge: '#f7f1e2', shoulder: '#8f9a4c', line: '#fff3d6' },
+  schnee: { road: '#6d7186', edge: '#ffffff', shoulder: '#c3d3e2', line: '#ffffff' },
+  weg: { road: '#b98a55', edge: '#a97a47', shoulder: '#9c8a4c', line: '#a5743f' },
+};
+export const BANK = { wueste: '#c98a4b', land: '#8a6a3f', schnee: '#a9c0d6', stadt: '#8f8896', strand: '#e0c07c' };
+const SNOW_ROCK = P.ICE_ROCK, LAND_ROCK = ['#8f8896', '#a29caa', '#b3adb9', '#7d7788'];
 
-/** Unregelmäßiger Fleck aus Feldern, zum Beispiel ein See. Hält Abstand zu Straßen und zum Rand. */
-function blob(k, surf, size, road = 5) {
-  const c = 4 + size / 3, i0 = c + k.rand() * (N - 2 * c), j0 = c + k.rand() * (N - 2 * c);
-  let n = 0;
-  for (let i = 1; i < N - 1; i++) {
-    for (let j = 1; j < N - 1; j++) {
-      const wobble = k.world.noise((k.ox + i * 4) * 2.2, (k.oz + j * 4) * 2.2) - 0.5;
-      if (Math.hypot(i - i0, j - j0) + wobble * 3 > size) continue;
-      if (k.world.roadDistance(k.ox + i * 4 + 2, k.oz + j * 4 + 2) < k.HALF + road + 2.8) continue;
-      k.set(i, j, surf);
-      n++;
+// ---------------------------------------------------------------- Häuser und Plätze aus der Karte
+const LOTS = {
+  haus(k, o) {
+    k.solids(H.haus(k.b, o, k.rand));
+    // Garten: Zaun oder Hecke, ein Baum, manchmal ein Auto in der Einfahrt
+    const { rand, b } = k, town = o.biome === 'stadt', hedge = rand() < 0.4, w = o.hw + 2.2, d = o.hd + 2;
+    const at = (x, z) => [o.x + x * o.cos + z * o.sin, o.z - x * o.sin + z * o.cos];
+    if (rand() < 0.75) for (const s of [-1, 1]) for (let q = -1; q <= 1; q++) {
+      const [x, z] = at(s * w, q * 3), ry = o.ry + Math.PI / 2;
+      if (rand() < 0.85 && k.clear(x, z, 0.4, 1)) k.item(x, z, 0.4, () => (hedge ? P.hedge(b, x, z, ry) : P.fence(b, x, z, ry, ...(o.biome === 'wueste' ? [] : ['#fdf6e6', '#ffffff']))));
     }
-  }
-  return n;
-}
-
-/** Rechteckiges Feld aus Kacheln, liefert die Grenzen in Metern */
-function patch(k, surf, wi, wj) {
-  const i0 = 1 + Math.floor(k.rand() * (N - 1 - wi)), j0 = 1 + Math.floor(k.rand() * (N - 1 - wj));
-  const cells = [];
-  for (let i = i0; i < i0 + wi; i++) for (let j = j0; j < j0 + wj; j++) {
-    if (k.world.roadDistance(k.ox + i * 4 + 2, k.oz + j * 4 + 2) < k.HALF + 6) continue;
-    k.set(i, j, surf);
-    cells.push([i, j]);
-  }
-  return { cells, x0: k.ox + i0 * 4, x1: k.ox + (i0 + wi) * 4, z0: k.oz + j0 * 4, z1: k.oz + (j0 + wj) * 4 };
-}
-
-/** Lose verstreute Sachen */
-function scatter(k, n, r, road, gap, make) {
-  for (let i = 0; i < n; i++) {
-    const p = k.spot(r, road, gap, 5);
-    if (p) k.item(p.x, p.z, r, gap, () => make(k.b, p.x, p.z, k.rand));
-  }
-}
-/** Gruppen, zum Beispiel Kakteen oder Bäume */
-function groups(k, n, size, spread, r, make) {
-  for (let i = 0; i < n; i++) {
-    const c = k.spot(1, 1, 1.5);
-    if (!c) continue;
-    const m = 1 + Math.floor(k.rand() * size);
-    for (let q = 0; q < m; q++) {
-      const a = k.rand() * Math.PI * 2, d = q ? 2 + k.rand() * spread : 0, x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d;
-      if (k.free(x, z, r, r, 1, 0.6)) k.item(x, z, r, 0.6, () => make(k.b, x, z, k.rand));
+    for (let q = 0; q < 2; q++) {
+      const [x, z] = at((rand() < 0.5 ? -1 : 1) * (o.hw + 1.4), (rand() - 0.7) * d * 2);
+      if (k.clear(x, z, 1.1, 2)) k.item(x, z, 0.8, () => plant(k, o.biome, x, z));
     }
-  }
-}
-function rocks(k, n, colors) {
-  for (let i = 0; i < n; i++) {
-    const size = k.rand() < 0.3 ? 2 + k.rand() * 0.8 : 0.8 + k.rand() * 1.1, p = k.spot(size * 2.6, 2.5, 7.5);
-    if (!p) continue;
-    for (const c of P.rock(k.b, p.x, p.z, size, k.rand, colors)) k.solid(c);
-    k.claim(p.x, p.z, size * 2.6, size * 2.6, 7.5);
-  }
-}
-/** Häuser mit der Vorderseite zur Straße. make(b, x, z, ry, rand) liefert den festen Körper. */
-function houses(k, count, list) {
-  if (!k.ns && !k.we) return [];
-  const axis = k.ns ? 0 : 1, line = k.ns ? k.tx : k.tz, done = [];
-  for (let tries = 0; done.length < count && tries < 26; tries++) {
-    const [make, r] = done.length ? pick(k.rand, list) : list[0];
-    const along = (axis ? k.ox : k.oz) + 9 + k.rand() * (k.T - 18), side = k.rand() < 0.5 ? -1 : 1;
-    const m = k.world.roadAt(axis, line, along) + side * (k.HALF + r + 3 + k.rand() * 4);
-    const x = axis ? along : m, z = axis ? m : along;
-    if (!k.free(x, z, r, r, 1.8, 6)) continue;
-    const ry = axis ? (side > 0 ? Math.PI : 0) : side > 0 ? -Math.PI / 2 : Math.PI / 2;
-    k.solid(make(k.b, x, z, ry, k.rand));
-    k.claim(x, z, r, r, 6);
-    done.push({ x, z, r, axis, side });
-  }
-  return done;
-}
-/** Sachen im Abstand am Straßenrand */
-function roadside(k, step, off, make, chance = 1) {
-  for (const [on, axis, line, start] of [[k.ns, 0, k.tx, k.oz], [k.we, 1, k.tz, k.ox]]) {
-    if (!on) continue;
-    const side = k.world.sideOf(axis, line);
-    for (let a = start + step / 2; a < start + k.T; a += step) {
-      if (k.rand() > chance) continue;
-      const m = k.world.roadAt(axis, line, a) + side * (k.HALF + off), x = axis ? a : m, z = axis ? m : a;
-      if (k.free(x, z, 0.4, 0.4, 0.9, 0.6)) k.item(x, z, 0.4, 0.6, () => make(k.b, x, z, axis ? (side > 0 ? Math.PI : 0) : side > 0 ? -Math.PI / 2 : Math.PI / 2, k.rand));
+    if (rand() < (town ? 0.2 : 0.3)) {
+      const [x, z] = at(o.hw + 2.6, o.hd - 1);
+      if (k.clear(x, z, 1.6, -3.4)) k.park(x, z, o.ry + (rand() < 0.5 ? 0 : Math.PI));
     }
-  }
-}
-/** Schanze am Straßenrand oder im Gelände */
-function ramps(k, chance, colors) {
-  if (k.rand() > chance) return;
-  if ((k.ns || k.we) && k.rand() < 0.55) {
-    const axis = k.ns ? 0 : 1, line = k.ns ? k.tx : k.tz;
-    for (let tries = 0; tries < 6; tries++) {
-      const a = (axis ? k.ox : k.oz) + 8 + k.rand() * (k.T - 16), side = k.rand() < 0.5 ? -1 : 1, m = k.world.roadAt(axis, line, a) + side * (k.HALF + 4.2);
-      const x = axis ? a : m, z = axis ? m : a, s = k.world.roadSlope(axis, line, a), dir = -side * (axis ? -1 : 1);
-      if (!k.free(x, z, 3.6, 3.6, -1.6, 3)) continue;
-      return k.ramp(x, z, (axis ? Math.atan2(1, s) : Math.atan2(s, 1)) + (dir > 0 ? 0 : Math.PI), colors);
-    }
-  }
-  const p = k.spot(3.8, 4, 6);
-  if (p) k.ramp(p.x, p.z, (Math.floor(k.rand() * 8) * Math.PI) / 4, colors);
-}
-function secret(k) {
-  const p = { x: k.ox + k.T / 2, z: k.oz + k.T / 2 };
-  for (const c of P.shrine(k.b, k.biome, p.x, p.z)) k.solid(c);
-  k.claim(p.x, p.z, 8.5, 8.5, 5);
-  const kind = { wueste: 'goldesel', stadt: 'rennsofa', land: 'wurstmobil', schnee: 'schneeflitzer' }[k.biome];
-  k.park(p.x, p.z, k.biome === 'stadt' ? Math.PI / 2 : Math.PI / 4, { kind, secret: k.biome });
-  k.tile.secret = p;
-}
-
-export const BIOMES = {
-  // -------------------------------------------------------------- Wüste
-  wueste: {
-    name: 'Wüste', base: 'sand', bend: 1,
-    road: { road: '#5b5470', edge: '#4d4762', shoulder: '#d9954d', line: '#ffe6ae' },
-    bank: '#c98a4b',
-    cells(k) {
-      const r = k.rand();
-      k.theme = k.secret ? 'geheim' : (k.ns || k.we) && r < 0.4 ? 'hof' : r < 0.58 ? 'kakteen' : r < 0.84 ? 'felsen' : r < 0.93 ? 'oase' : 'leer';
-      if (k.theme === 'oase' && !blob(k, 'wasser', 2.6)) k.theme = 'kakteen';
-    },
-    build(k) {
-      const t = k.theme;
-      if (t === 'geheim') secret(k);
-      if (t === 'hof') {
-        for (const h of houses(k, 1 + Math.floor(k.rand() * 2.4), [[P.cabin, 6.4], [P.tower, 2.8]])) {
-          if (h.r < 4) continue;
-          const dir = k.rand() < 0.5 ? -1 : 1;
-          for (let q = 0; q < 4; q++) {
-            const off = dir * (7.6 + q * 3), x = h.axis ? h.x + off : h.x - h.side * 4, z = h.axis ? h.z - h.side * 4 : h.z + off;
-            if (k.free(x, z, 1.3, 1.3, 0.5, -1.2)) k.item(x, z, 1.2, -1.2, () => P.fence(k.b, x, z, h.axis ? 0 : Math.PI / 2));
-          }
-          for (let q = 0; q < 4; q++) {
-            const a = k.rand() * Math.PI * 2, d = 7.6 + k.rand() * 3, x = h.x + Math.cos(a) * d, z = h.z + Math.sin(a) * d;
-            if (k.free(x, z, 0.8, 0.8, 0.6, 0.1)) k.item(x, z, 0.8, 0.1, () => (k.rand() < 0.5 ? P.barrel : P.crate)(k.b, x, z, k.rand));
-          }
-          if (k.rand() < 0.5) {
-            const x = h.x + (h.axis ? -dir * 8.6 : 0), z = h.z + (h.axis ? 0 : -dir * 8.6);
-            if (k.free(x, z, 2.4, 2.4, 0.5, 0.5)) k.park(x, z, k.rand() * 6);
-          }
-        }
-      }
-      if (t === 'oase') groups(k, 5, 4, 5, 0.8, P.palm);
-      rocks(k, { hof: 2, kakteen: 2, felsen: 6, leer: 1, oase: 1, geheim: 2 }[t] + Math.floor(k.rand() * 2));
-      ramps(k, 0.4);
-      roadside(k, 21.3, 2.6, (b, x, z, ry) => P.pole(b, x, z, ry + Math.PI / 2));
-      roadside(k, 40, 2.4, P.sign, 0.3);
-      groups(k, { hof: 3, kakteen: 8, felsen: 4, leer: 3, oase: 3, geheim: 3 }[t], 4, 4, 0.8, P.cactus);
-      scatter(k, 7, 0.8, 0.6, 0.5, P.bush);
-    },
   },
-
-  // -------------------------------------------------------------- Stadt
-  stadt: {
-    name: 'Stadt', base: 'pflaster', bend: 0.12,
-    road: { road: '#57536a', edge: '#ded8e2', shoulder: '#a29caa', line: '#fdf6e6' },
-    bank: '#8f8896',
-    cells(k) {
-      const r = k.rand(), canal = k.world.canal(k.tx, k.tz);
-      k.theme = canal ? 'kanal' : k.secret ? 'geheim' : r < 0.2 ? 'parkplatz' : r < 0.36 ? 'park' : r < 0.47 ? 'bau' : 'block';
-      if (canal) for (let j = canal.first ? 1 : 0; j < (canal.last ? N - 1 : N); j++) for (let i = 6; i < 10; i++) k.set(i, j, 'wasser');
-      if (k.theme === 'park') {
-        for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (k.world.roadDistance(k.ox + i * 4 + 2, k.oz + j * 4 + 2) > k.HALF + 5) k.set(i, j, 'gras');
-        if (k.rand() < 0.6) blob(k, 'wasser', 2.2);
-      }
-      if (k.theme === 'bau') k.site = patch(k, 'feld', 7, 7);
-    },
-    build(k) {
-      const { b, rand, theme: t } = k;
-      if (t === 'geheim') secret(k);
-      if (t === 'kanal') {
-        const w = k.world;
-        for (const x of [k.ox + 23.4, k.ox + 40.6]) for (let j = 0; j < N; j++) {
-          const z = k.oz + j * 4 + 2;
-          if (w.roadDistance(x, z) > k.HALF + 2 && w.roadDistance(x, z - 2) > k.HALF + 1.4 && w.roadDistance(x, z + 2) > k.HALF + 1.4 && rand() < 0.85) k.item(x, z, 0.4, 0, () => P.railing(b, x, z, Math.PI / 2));
-        }
-        k.claim(k.ox + 32, k.oz + 32, 9.4, 32, 4);
-      }
-      if (t === 'parkplatz') {
-        const p = k.spot(12.5, 2, 5, 24);
-        if (p) {
-          k.claim(p.x, p.z, 12.5, 10, 4);
-          b.rect(p.x, p.z, 25, 20, 0.03, '#7d7788');
-          for (let i = 0; i <= 7; i++) for (const s of [-1, 1]) b.rect(p.x - 11.2 + i * 3.2, p.z + s * 6.9, 0.18, 5.4, 0.05, '#fdf6e6');
-          for (let i = 0; i < 7; i++) for (const s of [-1, 1]) if (rand() < 0.5) k.park(p.x - 9.6 + i * 3.2, p.z + s * 6.9, s > 0 ? Math.PI : 0);
-        }
-      }
-      if (t === 'park') {
-        groups(k, 9, 4, 5, 1.2, P.tree);
-        scatter(k, 5, 1.1, 1, 0.8, (q, x, z) => P.bench(q, x, z, (Math.floor(rand() * 4) * Math.PI) / 2));
-      }
-      if (t === 'bau') {
-        const p = k.spot(3.8, 3, 4);
-        if (p) k.ramp(p.x, p.z, (Math.floor(rand() * 4) * Math.PI) / 2, ['#ff7a2f', '#fdf6e6']);
-        for (let i = 0; i < 2; i++) {
-          const q = k.spot(3.2, 2, 6);
-          if (!q) continue;
-          k.solid(P.container(b, q.x, q.z, rand() < 0.5 ? 0 : Math.PI / 2, rand));
-          k.claim(q.x, q.z, 3.2, 3.2, 6);
-        }
-        scatter(k, 9, 0.5, 0.8, 0.6, P.cone);
-        scatter(k, 5, 0.8, 0.8, 0.6, P.crate);
-      }
-      // Häuser mit breiten Durchfahrten
-      const want = { block: 9, kanal: 4, parkplatz: 3, park: 1, bau: 3, geheim: 2 }[t];
-      for (let i = 0, tries = 0; i < want && tries < 46; tries++) {
-        const w = 8 + Math.floor(rand() * 4) * 1.5, d = 8 + Math.floor(rand() * 4) * 1.5;
-        const x = k.ox + w / 2 + 1 + Math.floor(rand() * ((k.T - w - 2) / 2)) * 2, z = k.oz + d / 2 + 1 + Math.floor(rand() * ((k.T - d - 2) / 2)) * 2;
-        if (!k.free(x, z, w / 2, d / 2, 3, 6.4)) continue;
-        k.solid(P.building(b, x, z, w, d, rand));
-        k.claim(x, z, w / 2, d / 2, 6.4);
-        i++;
-      }
-      roadside(k, 16, 1.7, P.lantern);
-      roadside(k, 27, 2.6, (q, x, z) => P.hydrant(q, x, z), 0.6);
-      scatter(k, 5, 0.6, 1.6, 0.5, P.bin);
-      groups(k, t === 'park' ? 0 : 3, 2, 3, 1, P.tree);
-    },
+  block: (k, o) => k.solids(H.block(k.b, o, k.rand)),
+  turm: (k, o) => k.solids(H.turm(k.b, o, k.rand)),
+  halle(k, o) {
+    k.solids(H.halle(k.b, o, k.rand));
+    for (let i = 0; i < 3; i++) {
+      const s = i - 1, x = o.x + s * 6 * o.cos + (o.hd + 2.2) * o.sin, z = o.z - s * 6 * o.sin + (o.hd + 2.2) * o.cos;
+      if (k.rand() < 0.5 && k.clear(x, z, 0.8, 0.6)) k.item(x, z, 0.8, () => P.crate(k.b, x, z, k.rand));
+    }
   },
-
-  // -------------------------------------------------------------- Land
-  land: {
-    name: 'Land', base: 'gras', bend: 1,
-    road: { road: '#625c6c', edge: '#554f60', shoulder: '#8f9a4c', line: '#fff3d6' },
-    bank: '#8a6a3f',
-    cells(k) {
-      const r = k.rand();
-      k.theme = k.secret ? 'geheim' : r < 0.32 ? 'feld' : r < 0.52 ? 'wald' : (k.ns || k.we) && r < 0.78 ? 'hof' : r < 0.9 ? 'teich' : 'wiese';
-      if (k.theme === 'teich') blob(k, 'wasser', 3.4);
-      if (k.theme === 'feld') k.site = patch(k, 'feld', 8 + Math.floor(k.rand() * 5), 8 + Math.floor(k.rand() * 5));
-    },
-    build(k) {
-      const { b, rand, theme: t } = k, white = rand() < 0.4 ? ['#fdf6e6', '#ffffff'] : [];
-      if (t === 'geheim') secret(k);
-      if (t === 'feld') {
-        // Ackerfurchen mit Getreide oder Kohl, drumherum ein Zaun mit Lücken
-        const crop = pick(rand, [['#e8c14e', 0.75], ['#5aa845', 0.5], ['#d8a23a', 0.9]]);
-        for (const [i, j] of k.site.cells) {
-          const x = k.ox + i * 4 + 2, z = k.oz + j * 4 + 2;
-          b.rect(x - 1, z, 0.9, 4, 0.02, '#83562f').rect(x + 1, z, 0.9, 4, 0.02, '#83562f');
-          if (rand() < 0.5) b.place(0, 0).box(x + (rand() < 0.5 ? -1 : 1), 0, z, 0.7, crop[1], 3.2, crop[0]);
-        }
-        const { x0, x1, z0, z1 } = k.site, post = (x, z, ry) => {
-          if (rand() < 0.86 && k.free(x, z, 0.3, 0.3, 1.2, -3)) k.item(x, z, 0.3, -3, () => P.fence(b, x, z, ry, ...white));
-        };
-        for (let x = x0 + 1.5; x < x1; x += 3) post(x, z0 - 0.6, 0), post(x, z1 + 0.6, 0);
-        for (let z = z0 + 1.5; z < z1; z += 3) post(x0 - 0.6, z, Math.PI / 2), post(x1 + 0.6, z, Math.PI / 2);
-        scatter(k, 5, 0.9, 1.5, 0.8, P.hay);
-        scatter(k, 1, 0.6, 3, 0.8, P.scarecrow);
-      }
-      if (t === 'hof') {
-        houses(k, 1 + Math.floor(rand() * 2.5), [[P.barn, 6.6], [(q, x, z, ry, r) => P.cabin(q, x, z, ry, r, { walls: ['#fdf3df', '#e8d3a6', '#b9d0c4'], roofs: ['#c8412f', '#a93426'] }), 6.4], [P.silo, 2.6]]);
-        scatter(k, 7, 0.9, 1.2, 0.6, P.hay);
-        for (let q = 0; q < 2; q++) {
-          const p = k.spot(2, 2, 5);
-          if (!p) continue;
-          const ry = rand() < 0.5 ? 0 : Math.PI / 2;
-          for (let i = 0; i < 6; i++) {
-            const x = p.x + (ry ? 0 : i * 3), z = p.z + (ry ? i * 3 : 0);
-            if (k.free(x, z, 0.4, 0.4, 0.8, -2)) k.item(x, z, 0.3, -2, () => P.fence(b, x, z, ry, ...white));
-          }
-        }
-        const p = k.spot(2.6, 1.5, 2);
-        if (p && rand() < 0.6) k.park(p.x, p.z, rand() * 6, {});
-      }
-      groups(k, { wald: 15, teich: 6, wiese: 5, feld: 2, hof: 3, geheim: 5 }[t], t === 'wald' ? 5 : 3, 6, 1.2, P.tree);
-      rocks(k, t === 'wiese' ? 2 : rand() < 0.4 ? 1 : 0, ['#8f8896', '#a29caa', '#b3adb9', '#7d7788']);
-      ramps(k, t === 'feld' || t === 'wiese' ? 0.65 : 0.3, ['#b57a48', '#8a5a34']);
-      roadside(k, 21.3, 2.6, (q, x, z, ry) => P.pole(q, x, z, ry + Math.PI / 2), 0.8);
-      roadside(k, 40, 2.4, P.sign, 0.25);
-      if (rand() < 0.45) roadside(k, 3.05, 3.4, (q, x, z, ry) => P.fence(q, x, z, ry, ...white), 0.9);
-      scatter(k, 5, 0.8, 0.6, 0.5, P.bush);
-    },
+  kirche: (k, o) => k.solids(H.kirche(k.b, o, k.rand)),
+  platz(k, o) {
+    k.solids(H.platz(k.b, o));
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * 6.283 + 0.39, x = o.x + Math.sin(a) * 10, z = o.z + Math.cos(a) * 10;
+      k.item(x, z, 0.8, () => (i % 2 ? P.bench(k.b, x, z, a) : P.tree(k.b, x, z, k.rand)));
+    }
   },
-
-  // -------------------------------------------------------------- Schnee
-  schnee: {
-    name: 'Schnee', base: 'schnee', bend: 0.9,
-    road: { road: '#6d7186', edge: '#8c93a8', shoulder: '#c3d3e2', line: '#ffffff' },
-    bank: '#a9c0d6',
-    cells(k) {
-      const r = k.rand();
-      k.theme = k.secret ? 'geheim' : r < 0.38 ? 'wald' : r < 0.62 ? 'see' : (k.ns || k.we) && r < 0.86 ? 'huetten' : 'leer';
-      if (k.theme === 'see') blob(k, 'eis', 4.6, 3);
-    },
-    build(k) {
-      const { rand, theme: t } = k;
-      if (t === 'geheim') secret(k);
-      if (t === 'huetten') {
-        houses(k, 1 + Math.floor(rand() * 2.4), [[(q, x, z, ry, r) => P.cabin(q, x, z, ry, r, { walls: ['#8a5530', '#9a6231', '#7a4e5a'], roofs: ['#e6eff7', '#cfdfec'], snow: true }), 6.4]]);
-        scatter(k, 4, 1.4, 1, 0.8, (q, x, z) => P.logs(q, x, z, rand() * 3));
-        const p = k.spot(2.6, 1.5, 2);
-        if (p && rand() < 0.5) k.park(p.x, p.z, rand() * 6);
-      }
-      rocks(k, { wald: 1, see: 1, huetten: 1, leer: 4, geheim: 1 }[t], P.ICE_ROCK);
-      ramps(k, 0.45, ['#38a7f0', '#ffffff']);
-      groups(k, { wald: 15, see: 5, huetten: 5, leer: 4, geheim: 6 }[t], t === 'wald' ? 5 : 3, 6, 1.1, P.fir);
-      scatter(k, t === 'huetten' ? 4 : 2, 0.8, 1, 0.8, P.snowman);
-      roadside(k, 21.3, 2.6, (q, x, z, ry) => P.pole(q, x, z, ry + Math.PI / 2), 0.7);
-    },
+  scheune(k, o) {
+    k.solids(k.rand() < 0.75 ? [P.barn(k.b, o.x, o.z, o.ry, k.rand)] : [P.silo(k.b, o.x, o.z)]);
+    for (let i = 0; i < 6; i++) {
+      const a = k.rand() * 6.283, x = o.x + Math.sin(a) * 9.5, z = o.z + Math.cos(a) * 9.5;
+      if (k.clear(x, z, 0.9, 1)) k.item(x, z, 0.8, () => P.hay(k.b, x, z, k.rand));
+    }
+  },
+  windrad: (k, o) => k.solids(H.windrad(k.b, o)),
+  pumpe: (k, o) => k.solids(H.pumpe(k.b, o)),
+  wasserturm: (k, o) => k.solids([P.tower(k.b, o.x, o.z, o.ry)]),
+  huette(k, o) {
+    k.solids([P.cabin(k.b, o.x, o.z, o.ry, k.rand)]);
+    for (let i = 0; i < 4; i++) {
+      const a = k.rand() * 6.283, x = o.x + Math.sin(a) * 8.6, z = o.z + Math.cos(a) * 8.6;
+      if (k.clear(x, z, 0.8, 1)) k.item(x, z, 0.6, () => (k.rand() < 0.5 ? P.barrel : P.crate)(k.b, x, z, k.rand));
+    }
+  },
+  tankstelle: (k, o) => k.solids(H.tankstelle(k.b, o, k.rand)),
+  parkplatz(k, o) {
+    const { b, rand } = k, at = (x, z) => [o.x + x * o.cos + z * o.sin, o.z - x * o.sin + z * o.cos], n = Math.floor((o.hw * 2 - 2) / 3.2);
+    b.place(o.x, o.z, o.ry).box(0, 0, 0, o.hw * 2, 0.03, o.hd * 2, '#7d7788', { shade: 1 });
+    for (let i = 0; i <= n; i++) for (const s of [-1, 1]) b.box((i - n / 2) * 3.2, 0.03, s * (o.hd - 2.9), 0.18, 0.02, 5.2, '#fdf6e6', { shade: 1 });
+    for (let i = 0; i < n; i++) for (const s of [-1, 1]) if (rand() < 0.4) k.park(...at((i - n / 2 + 0.5) * 3.2, s * (o.hd - 2.9)), o.ry + (s > 0 ? Math.PI : 0));
+  },
+  gruen(k, o) { // kleiner Park
+    const { b, rand } = k, at = (x, z) => [o.x + x * o.cos + z * o.sin, o.z - x * o.sin + z * o.cos], snow = o.biome === 'schnee';
+    b.place(o.x, o.z, o.ry).box(0, 0, 0, o.hw * 2, 0.06, o.hd * 2, snow ? '#f4f9fd' : '#76b64a', { shade: 1 }).box(0, 0.06, 0, o.hw * 2, 0.02, 2, '#e6cf9f', { shade: 1 });
+    const mode = rand();
+    if (mode < 0.35 && !snow) b.box(0, 0.07, -o.hd * 0.52, o.hw, 0.03, o.hd * 0.7, '#5cc4ea', { shade: 1 });
+    else if (mode < 0.55) { // Spielplatz
+      b.box(0, 0.07, -o.hd * 0.5, 8, 0.03, 6, '#f5dca2', { shade: 1 });
+      const [x, z] = at(0, -o.hd * 0.5);
+      k.item(x, z, 1, () => P.slide(b, x, z, o.ry));
+    }
+    for (let i = 0; i < 9; i++) {
+      const [x, z] = at((rand() * 2 - 1) * (o.hw - 1), (rand() < 0.5 ? -1 : 1) * (2 + rand() * (o.hd - 3)));
+      if (k.clear(x, z, 0.6, 0.5, o)) k.item(x, z, 0.8, () => (i > 6 ? P.bench(b, x, z, o.ry) : plant(k, snow ? 'schnee' : 'land', x, z)));
+    }
+  },
+  baustelle(k, o) {
+    const { b, rand } = k, at = (x, z) => [o.x + x * o.cos + z * o.sin, o.z - x * o.sin + z * o.cos];
+    b.place(o.x, o.z, o.ry).box(0, 0, 0, o.hw * 2, 0.04, o.hd * 2, '#a9774a', { shade: 1 });
+    k.ramp(...at(-4, 0), o.ry + (rand() < 0.5 ? 0 : Math.PI), ['#ff7a2f', '#fdf6e6']);
+    const [x, z] = at(o.hw - 5, -o.hd + 4);
+    k.solids([P.container(b, x, z, o.ry + Math.PI / 2, rand)]);
+    for (let i = 0; i < 8; i++) {
+      const [px, pz] = at((rand() * 2 - 1) * o.hw, (rand() < 0.5 ? -1 : 1) * o.hd * (0.75 + rand() * 0.25));
+      if (k.clear(px, pz, 0.4, 0.4, o)) k.item(px, pz, 0.4, () => (i > 5 ? P.crate : P.cone)(b, px, pz, rand));
+    }
+  },
+  ort(k, o) {
+    k.solids(H.ort(k.b, o));
+    if (o.ort.car) {
+      let { x, z } = o;
+      // Ein Boot liegt nicht mitten auf der Insel, sondern im nächsten tiefen Wasser
+      if (VEHICLES[o.ort.car].boat) for (let i = 0; i < 400 && K.coast(x, z) > -7; i++) (x = o.x + Math.sin(i * 2.4) * Math.sqrt(i) * 4), (z = o.z + Math.cos(i * 2.4) * Math.sqrt(i) * 4);
+      k.park(x, z, Math.PI / 4, { kind: o.ort.car, secret: o.ort.id, boat: VEHICLES[o.ort.car].boat });
+    }
+    k.tile.secret = o.ort;
   },
 };
+function plant(k, biome, x, z) {
+  const { b, rand } = k;
+  return biome === 'schnee' ? P.fir(b, x, z, rand) : biome === 'wueste' ? (rand() < 0.5 ? P.cactus : P.palm)(b, x, z, rand) : rand() < 0.3 ? P.bush(b, x, z, rand) : P.tree(b, x, z, rand);
+}
+
+// ---------------------------------------------------------------- Lose Sachen je Untergrund. f: Wald- oder Felsdichte, r: Zufall
+function rock(k, x, z, size, colors) {
+  if (!k.clear(x, z, size * 2.4, 2.4) || !k.inside(x, z, size * 2.4)) return;
+  k.solids(P.rock(k.b, x, z, size, k.rand, colors));
+  k.claim(x, z, size * 2.4, 3.5);
+}
+const GROW = {
+  land(k, x, z, f, r) {
+    if (f > 0.56 ? r < 0.8 : f > 0.5 ? r < 0.3 : r < 0.05) return k.item(x, z, 1.1, () => P.tree(k.b, x, z, k.rand));
+    if (r > 0.93) return k.item(x, z, 0.8, () => P.bush(k.b, x, z, k.rand));
+    if (r > 0.918) rock(k, x, z, 0.7 + k.rand() * 0.9, LAND_ROCK);
+  },
+  feld(k, x, z, f, r) {
+    if (r < 0.06) k.item(x, z, 0.9, () => P.hay(k.b, x, z, k.rand));
+    else if (r > 0.992) k.item(x, z, 0.5, () => P.scarecrow(k.b, x, z, k.rand));
+  },
+  wueste(k, x, z, f, r) {
+    if (f > 0.55 && r < 0.11) return rock(k, x, z, 1 + k.rand() * (r < 0.03 ? 2.2 : 1.1));
+    if (r > (f > 0.45 ? 0.83 : 0.93)) return k.item(x, z, 0.8, () => P.cactus(k.b, x, z, k.rand));
+    if (r < 0.2) return k.item(x, z, 0.8, () => (r < 0.03 ? P.skull : P.bush)(k.b, x, z, k.rand));
+  },
+  schnee(k, x, z, f, r) {
+    if (f > 0.55 ? r < 0.75 : f > 0.49 ? r < 0.3 : r < 0.05) return k.item(x, z, 1.1, () => P.fir(k.b, x, z, k.rand));
+    if (r > 0.985) return k.item(x, z, 0.8, () => P.snowman(k.b, x, z, k.rand));
+    if (r > 0.965) rock(k, x, z, 0.7 + k.rand() * 1.1, SNOW_ROCK);
+  },
+  strand(k, x, z, f, r) {
+    if (r < 0.14) return k.item(x, z, 0.8, () => P.palm(k.b, x, z, k.rand));
+    if (r < 0.27) return k.item(x, z, 0.6, () => P.umbrella(k.b, x, z, k.rand));
+    if (r > 0.97) rock(k, x, z, 0.8, LAND_ROCK);
+  },
+  stadt(k, x, z, f, r) {
+    if (r < 0.2) k.item(x, z, 1, () => P.tree(k.b, x, z, k.rand));
+    else if (r < 0.25) k.item(x, z, 0.5, () => P.bin(k.b, x, z, k.rand));
+    else if (r < 0.31) k.item(x, z, 0.8, () => P.bench(k.b, x, z, k.rand() * 6));
+    else if (r < 0.36) k.item(x, z, 0.8, () => P.hedge(k.b, x, z, Math.floor(k.rand() * 4) * 0.785));
+  },
+};
+
+/** Stellt alles auf eine Kachel */
+export function dress(k) {
+  const { b, rand, ox, oz, T } = k;
+  for (const o of K.lotsIn(k.tx, k.tz)) LOTS[o.kind](k, o);
+  b.place(0, 0);
+
+  // Am Straßenrand
+  const p = {};
+  for (const [e, i] of K.segmentsIn(k.tx, k.tz)) {
+    const s = (e.s[i] + e.s[i + 1]) / 2, len = e.s[i + 1] - e.s[i], n = i + e.i * 7, biome = k.areaAt((e.pts[i][0] + e.pts[i + 1][0]) / 2, (e.pts[i][1] + e.pts[i + 1][1]) / 2), end = Math.min(s, e.len - s);
+    K.along(e, s, p);
+    if (K.land(p.x, p.z) < 6) continue;
+    const spot = (off, more = 0) => [p.x - p.dz * off + p.dx * more, p.z + p.dx * off + p.dz * more], face = (side) => Math.atan2(p.dz * side, -p.dx * side), side = n % 2 ? 1 : -1;
+    const set = (off, r, make, more) => {
+      const [x, z] = spot(off, more);
+      if (k.clear(x, z, r, 0.7)) k.item(x, z, r, () => make(x, z));
+    };
+    if (e.kind === 'stadt') {
+      if (n % 4 === 0) set(side * (e.half + 1.3), 0.4, (x, z) => P.lantern(b, x, z, face(side)));
+      else if (rand() < 0.1) set(side * (e.half + 1.5), 0.4, (x, z) => P.hydrant(b, x, z));
+      else if (rand() < 0.16) set(side * (e.half + 1.6), 0.5, (x, z) => P.bin(b, x, z, rand));
+      if (e.i % 3 === 0 && n % 3 === 1 && biome !== 'schnee') for (const q of [-1, 1]) set(q * (e.half + 1.5), 0.5, (x, z) => P.tree(b, x, z, rand));
+      if (end > 16 && rand() < 0.3) { // Autos am Straßenrand
+        const q = rand() < 0.5 ? 1 : -1, [x, z] = spot(q * (e.half + 0.1));
+        if (len > 5) k.park(x, z, Math.atan2(p.dx, p.dz) + (q > 0 ? Math.PI : 0) * (rand() < 0.9 ? 1 : 0));
+      }
+    } else if (e.kind !== 'weg') {
+      if (n % 3 === 0) set((e.i % 2 ? 1 : -1) * (e.half + 2.6), 0.4, (x, z) => P.pole(b, x, z, face(1) + Math.PI / 2));
+      if (end < 14 && end > 6 && rand() < 0.5) set(side * (e.half + 2.2), 0.4, (x, z) => P.sign(b, x, z, face(side), rand));
+      if (K.noise(p.x, p.z, 90, 31) > 0.55 && biome !== 'schnee') for (const q of [-1.5, 1.5]) set((e.i % 2 ? -1 : 1) * (e.half + 3.2), 0.5, (x, z) => P.fence(b, x, z, Math.atan2(-p.dz, p.dx), ...(biome === 'land' && e.i % 3 ? ['#fdf6e6', '#ffffff'] : [])), q * 1.02);
+    }
+    if (rand() < 0.028 && end > 20 && e.kind !== 'stadt') { // Schanze neben der Straße, in Fahrtrichtung
+      const [x, z] = spot(side * (e.half + 4));
+      if (k.clear(x, z, 3.4, -1.6) && k.inside(x, z, 3.6) && K.land(x, z) > 6) k.ramp(x, z, Math.atan2(p.dx, p.dz) + (side > 0 ? Math.PI : 0), biome === 'schnee' ? ['#38a7f0', '#ffffff'] : biome === 'land' ? ['#b57a48', '#8a5a34'] : undefined);
+    }
+  }
+
+  // In der Fläche: alle acht Meter eine Gelegenheit, damit nirgends ein Raster zu sehen ist
+  for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) for (let q = 0; q < 2; q++) {
+    const x = ox + (i + rand()) * (T / 8), z = oz + (j + rand()) * (T / 8), surf = k.cell(x, z), r = rand();
+    if (surf === 'wasser') {
+      if (q) continue;
+      const sea = K.coast(x, z);
+      if (sea < -14 && r < 0.012 && !K.piersNear(k.tx, k.tz)?.some((p) => Math.abs(p.x - x) < p.hd + 12 && Math.abs(p.z - z) < p.hd + 12)) rock(k, x, z, 0.9 + rand(), LAND_ROCK);
+      else if (sea < -30 && r > 0.994) k.item(x, z, 0.8, () => P.buoy(b, x, z));
+      else if (sea < -4 && r > 0.93 && k.areaAt(x, z) === 'schnee') k.item(x, z, 1.4, () => P.floe(b, x, z, rand));
+      continue;
+    }
+    if (surf === 'eis') continue;
+    const area = surf === 'feld' ? 'feld' : k.areaAt(x, z), f = K.forest(x, z);
+    if (q && !(f > 0.56 && (area === 'land' || area === 'schnee'))) continue;
+    if (!k.clear(x, z, 1.1, 1.3)) continue;
+    GROW[area]?.(k, x, z, f, r);
+  }
+  // Ab und zu eine Schanze im Gelände
+  if (rand() < 0.1) {
+    const x = ox + 8 + rand() * (T - 16), z = oz + 8 + rand() * (T - 16);
+    if (K.land(x, z) > 9 && k.clear(x, z, 4, 4) && k.areaAt(x, z) !== 'stadt') k.ramp(x, z, Math.floor(rand() * 8) * 0.785, k.areaAt(x, z) === 'schnee' ? ['#38a7f0', '#ffffff'] : undefined);
+  }
+}

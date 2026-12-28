@@ -1,5 +1,6 @@
 // Online-Bestenliste. Ohne Adresse in config.js ist sie ausgeschaltet. Fehler stören das Spiel nie.
 import { ONLINE, VEHICLES } from './config.js';
+import { tap } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 export const enabled = () => !!(ONLINE.url && ONLINE.key);
@@ -35,7 +36,7 @@ const el = (tag, text, className = '') => {
 export class Board {
   constructor(saved, keep) {
     Object.assign(this, { saved, keep, last: null, today: true, onClosed: () => {} });
-    for (const b of document.querySelectorAll('[data-zeit]')) b.addEventListener('click', () => this.list(b.dataset.zeit === 'heute'));
+    for (const b of document.querySelectorAll('[data-zeit]')) tap(b, () => this.list(b.dataset.zeit === 'heute'));
     $('b-form').addEventListener('submit', (e) => {
       e.preventDefault();
       this.send();
@@ -105,7 +106,7 @@ export class Board {
     box.replaceChildren(...rows.map((r, i) => {
       const row = el('div', '', 'platz'), who = el('span', '', 'wer');
       row.classList.toggle('ich', !!me && String(r.name).toLowerCase() === me);
-      who.append(el('b', r.name), el('small', `${VEHICLES[r.fahrzeug]?.name || 'Fahrzeug'}, Stufe ${Number(r.stufe)}`));
+      who.append(el('b', r.name), el('small', `${VEHICLES[r.fahrzeug]?.name || 'Fahrzeug'}, ${Number(r.stufe)} ${Number(r.stufe) === 1 ? 'Stern' : 'Sterne'}`));
       row.append(el('span', i + 1, 'rang schrift'), who, el('span', Number(r.punkte), 'schrift'));
       return row;
     }));

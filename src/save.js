@@ -1,19 +1,29 @@
 // Spielstand im Browser. Alte Stände werden umgewandelt, nie gelöscht.
+import { ORTE } from './karte.js';
 import { FIGURES, MISSIONS, MONEY, UPGRADES, VEHICLES } from './config.js';
 
 const KEY = 'rowdy-runaway-save';
-const VERSION = 2;
+const VERSION = 3;
 export const fresh = () => ({
   version: VERSION, best: 0, rounds: 0, money: 0,
   cars: ['knubbel'], car: 'knubbel', paint: {}, upgrades: {},
   figures: ['kalle'], figure: 'kalle',
   stats: {}, claimed: [],       // Missionen: Zählerstände und bereits abgeholte Belohnungen
+  found: [],                    // entdeckte besondere Orte
   settings: { music: true, sound: true, shadows: true }, name: '', // name: Spitzname für die Bestenliste
 });
 
 // Bei einer neuen Version hier einen Schritt ergänzen
 const STEPS = {
   1: (s) => ({ ...s, version: 2 }), // neu: Geld, Fahrzeuge, Figuren, Missionen, Einstellungen
+  // Aus 10 Stufen wurden 6 Sterne. Abgeholte Missionen bleiben abgeholt, gefundene Fahrzeuge zählen als entdeckte Orte.
+  2: (s) => {
+    const { stufe, geheimorte, ...stats } = s.stats || {}, found = ORTE.filter((o) => s.cars?.includes(o.car)).map((o) => o.id);
+    if (stufe) stats.sterne = Math.min(6, Math.ceil(stufe * 0.6));
+    if (found.length) stats.orte = Math.max(found.length, geheimorte || 0);
+    const names = { stufe4: 'stern2', stufe7: 'stern3', stufe10: 'stern5' };
+    return { ...s, stats, found, claimed: (s.claimed || []).map((id) => names[id] || id), version: 3 };
+  },
 };
 
 export function load() {
@@ -76,7 +86,7 @@ export function unlock(s, kind) {
 }
 
 // ---------------------------------------------------------------- Missionen
-const BEST = ['stufe', 'biome']; // hier zählt der beste Wert, sonst die Summe
+const BEST = ['sterne', 'biome']; // hier zählt der beste Wert, sonst die Summe
 export const progress = (s, m) => Math.min(m.goal, s.stats[m.stat] || 0);
 export const isDone = (s, m) => (s.stats[m.stat] || 0) >= m.goal;
 export const claimable = (s) => MISSIONS.filter((m) => isDone(s, m) && !s.claimed.includes(m.id));

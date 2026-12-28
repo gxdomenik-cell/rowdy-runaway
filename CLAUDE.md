@@ -34,30 +34,36 @@ index.html
 manifest.webmanifest
 sw.js              Offline-Speicher. VERSION und Dateiliste bei jeder Änderung mitziehen
 datenschutz.html, impressum.html, seiten.css
-icons/             App-Symbole, aus den Modellen des Spiels gerendert
+icons/             App-Symbole, dazu karte.webp (große Karte) und garage.webp (Fotos), beide aus dem Spiel gerendert
 vendor/three.module.js
 fonts/             Schriften (Bungee, Rubik), liegen im Repository
 tests/probefahrt.mjs  automatische Probefahrt, vor jedem Push laufen lassen
+tests/kartenbild.mjs  zeichnet icons/karte.webp neu, nach jeder Änderung an karte.js laufen lassen
+tests/fotos.mjs       fotografiert Autos und Figuren für die Garage, nach Änderungen an den Modellen laufen lassen
 src/main.js        Start, Spielschleife, Zustände (Menü, Fahrt, Pause, Ende), Punkte und Schaden
-src/view.js        Kamera, Licht, Schatten, Bildqualität
-src/config.js      ALLE Zahlen zum Einstellen: Stufen, Tempo, Preise, Punkte
+src/view.js        Kamera, Licht, Schatten, Umrisse hinter Häusern, Bildqualität
+src/config.js      ALLE Zahlen zum Einstellen: Sterne, Tempo, Preise, Punkte
 src/input.js       Touch und Tastatur
-src/world.js       Zufallswelt aus Kacheln: Straßen, Wasser, Laden und Entfernen
-src/biomes.js      Die vier Gegenden: Farben und was dort steht
-src/props.js       Klötzchen-Modelle für Häuser, Bäume, Zäune, Schanzen, Geheimorte
+src/karte.js       Die feste Karte: Küste, Gegenden, Städte, Dörfer, Straßennetz, Bauplätze, besondere Orte, Stege
+src/world.js       Baut die Karte stückweise rund um den Spieler auf und räumt sie wieder ab
+src/biomes.js      Farben der Gegenden und was dort steht
+src/haeuser.js     Häuser, Hochhäuser, Kirchen, Tankstellen und die 14 besonderen Orte
+src/props.js       Bäume, Zäune, Schanzen und andere kleine Dinge
 src/models.js      Klötzchen-Modelle für Fahrzeuge, Hubschrauber, Ufos und Figuren
 src/physics.js     Fahrverhalten, Zusammenstöße, Sprünge
 src/player.js      Auto, zu Fuß, Ein- und Aussteigen, Schwimmen
+src/weg.js         Wege zu Fuß um Hindernisse herum und die gestrichelte Linie
 src/enemies.js     Verfolger und ihr Verhalten, Straßensperren
 src/attacks.js     Rot markierte Einschläge
 src/people.js      Polizisten und Passanten zu Fuß
 src/pickups.js     Münzen und Power-ups
-src/traffic.js     Normaler Verkehr und geparkte Autos
-src/minimap.js     Minikarte
+src/traffic.js     Normaler Verkehr, geparkte Autos und Boote
+src/minimap.js     Kleine und große Karte
 src/effects.js     Staub, Trümmer, Explosionen, Reifenspuren
 src/audio.js       Motor, Sirenen, Crashs, Musik
 src/ui.js          Anzeige und Menüs
 src/garage.js      Garage, Figuren, Missionen
+src/studio.js      Kleine Bühne für das drehende Auto in der Garage
 src/save.js        Spielstand, Kaufen, Missionen zählen
 src/update.js      Neue Versionen holen, neu geladen wird nur im Startbild
 src/leaderboard.js Bestenliste, ausgeschaltet solange ONLINE in config.js leer ist
@@ -77,9 +83,11 @@ supabase/          Datenbank und Edge Function, Anleitung zum Einschalten in sup
 
 - **Querformat.** Wird das Handy hochkant gehalten, das Spielfeld per CSS um 90 Grad drehen und die Touch-Koordinaten mitdrehen, damit es auch mit Ausrichtungssperre geht.
 - Linke Bildschirmhälfte lenkt links, rechte Hälfte lenkt rechts. Gas läuft automatisch. Beide Seiten gleichzeitig: bremsen und rückwärts.
-- Zu Fuß gilt dieselbe Steuerung: Die Figur rennt von allein, beide Seiten bedeuten stehen bleiben.
-- Unten rechts ein großer Tür-Knopf (mindestens 64 px): im Auto aussteigen, zu Fuß einsteigen. Zu Fuß leuchtet er, wenn ein Fahrzeug in Reichweite ist. Der Knopf darf nicht gleichzeitig lenken.
-- Tastatur: A/D oder Pfeile lenken, S bremst, E ist die Tür, P ist Pause.
+- Zu Fuß läuft die Figur von allein entlang einer gestrichelten, fast durchsichtigen Linie zum nächsten Fahrzeug und steigt dort ein. Wer lenkt, übernimmt selbst. Beide Seiten bedeuten stehen bleiben.
+- Unten rechts ein durchsichtiger Tür-Knopf (tippbar auf mindestens 64 px): im Auto aussteigen, zu Fuß einsteigen. Zu Fuß erscheint er, wenn ein Fahrzeug in Reichweite ist. Der Knopf darf nicht gleichzeitig lenken.
+- Die kleine Karte antippen öffnet die große Karte und hält das Spiel an.
+- Knöpfe reagieren schon beim Aufsetzen des Fingers. Hinter Menüseiten wird die Welt nicht gezeichnet, damit jede Seite sofort da ist.
+- Tastatur: A/D oder Pfeile lenken, S bremst, E ist die Tür, P ist Pause, M ist die Karte.
 - `touch-action: none`, kein Zoom, keine Textauswahl, `env(safe-area-inset-*)` beachten.
 - Tippen im Startbild startet die Fahrt sofort. Nach dem Ende startet ein Tipp direkt neu.
 
@@ -89,46 +97,47 @@ supabase/          Datenbank und Edge Function, Anleitung zum Einschalten in sup
 - Kamera fest von schräg oben, kleiner Blickwinkel, sodass es fast isometrisch wirkt. Sie folgt dem Spieler und schaut etwas in Fahrtrichtung voraus. Sie dreht sich nicht mit.
 - Im Bild sind quer etwa 90 bis 100 Meter Welt zu sehen (ein Auto ist etwa 4 m lang).
 - Abseits der Straße zieht jedes Auto eine lange Staubspur. Das ist wichtig für das Tempogefühl.
-- Ist der Spieler hinter einem Haus, zeigt ein Pfeil seine Position durch das Gebäude.
-- Anzeige: oben links Minikarte, Punkte und zwei Power-up-Felder. Oben Mitte die Fahndungsstufe. Oben rechts Geld und Pause. Darunter Zustand des Autos oder fünf Herzen zu Fuß.
+- Hinter Häusern sieht man vom Spieler einen weißen und von Verfolgern einen roten Umriss.
+- Anzeige so sparsam wie möglich: oben links kleine Karte, Punkte, Geld und bis zu zwei Power-ups. Oben Mitte sechs Sterne, der nächste füllt sich langsam. Oben rechts Pause. Keine Anzeige für den Zustand des Autos, den sieht man am Qualm. Herzen nur zu Fuß.
+- Menüs schlank: wenig Text, keine großen Kästen, ruhige Flächen.
 
 ## Welt
 
-Endlos und bei jeder Runde neu, aus Kacheln von 64 x 64 m mit Startwert. Straßen laufen immer durchgehend weiter. Biome wechseln etwa alle 5 Kacheln.
+Eine feste, große Insel mit Meer und kleinen Inseln, für alle Runden gleich. Nur der Startplatz und die Münzen wechseln. Alles entsteht rechnerisch in `src/karte.js`, dort stehen auch Namen und Lage der Orte. Etwa 5 mal 3 Kilometer, rund 60 km geschwungene Straßen ohne Raster.
 
-| Biom | Inhalt | Besonderheit |
+| Gegend | Inhalt | Besonderheit |
 |---|---|---|
-| Stadt | Häuser, Kreuzungen, Kanäle mit Brücken, Parkplätze | viel Verkehr |
-| Wüste | Felsen, Kakteen, alte Holzhäuser | freie Fläche, viel Staub |
-| Land | Bauernhöfe, Felder, Wald, Teiche | viele zerstörbare Zäune |
-| Schnee | Tannen, Hütten, zugefrorene Seen | Eis ist sehr rutschig |
+| Städte: Klotzburg, Möwenhafen, Staubstadt, Flockenheim | Hochhäuser, Plätze, Parks, Parkplätze, Brücken | viel Verkehr |
+| Wüste im Osten | Felsen, Kakteen, Ölpumpen, Hütten | freie Fläche, viel Staub |
+| Land in der Mitte und im Westen | 10 Dörfer auf der ganzen Insel, Höfe, Äcker, Wald, Seen | viele zerstörbare Zäune |
+| Schnee im Norden | Tannen, Hütten, zugefrorene Seen | Eis ist sehr rutschig |
+| Meer | Stege, Inseln, Felsen, Boote | nur mit Boot, Badewanne oder schwimmend |
 
+- Übergänge zwischen den Gegenden sind weich, Ufer und Farbkanten laufen glatt.
 - Häuser und große Felsen sind fest. Bäume, Zäune, Laternen, Kakteen zerbrechen, kosten Tempo und geben 1 Punkt.
 - Autos versinken im Wasser. Der Spieler schwimmt dann zu Fuß weiter. Verfolger können ebenfalls hineinfallen.
+- An Stegen und auf See gibt es Boote zum Umsteigen. Auf dem Wasser jagen Polizeiboote.
 - Sprungschanzen am Straßenrand und auf Feldern.
-- Jedes Biom hat einen seltenen Geheimort, auf der Minikarte violett markiert. Dort steht ein besonderes Fahrzeug, das beim Einsteigen dauerhaft freigeschaltet wird.
-- Gebäude höchstens etwa 11 m hoch, damit sie die Straße nicht verdecken.
+- 14 besondere Orte abseits der Straßen. Ein gelber Stern auf der kleinen Karte zeigt zum nächsten noch nicht entdeckten. An fünf davon steht ein besonderes Fahrzeug, vier gehören einem danach für immer.
+- Hochhäuser stehen nur dort, wo sie keine Straße verdecken (`sight` in karte.js).
 
 ## Spielablauf
 
-**Punkte:** 4 pro Sekunde in Bewegung, dazu Bonus für zerstörte Verfolger (30), Sprünge (20), Drifts (nach Dauer) und Zerstörung. Mehrere Verfolger kurz hintereinander geben einen Multiplikator.
+**Punkte:** bis zu 9 pro Sekunde, aber nur auf Gelände, auf dem man in den letzten 100 Sekunden noch nicht war. Im Kreis fahren bringt nichts. Dazu Bonus für zerstörte Verfolger, Sprünge (20), Drifts (nach Dauer), Zerstörung und neu entdeckte Orte (100). Mehrere Verfolger kurz hintereinander geben einen Multiplikator.
 
-**Fahndungsstufen:** hängen an den Punkten.
+**Fahndungssterne:** hängen an den Punkten. Ein neuer Stern springt einfach auf, ohne Text.
 
-| Stufe | ab Punkte | Neu dabei |
+| Sterne | ab Punkte | Neu dabei |
 |---|---|---|
 | 1 | 0 | Streifenwagen, der erste sofort |
-| 2 | 100 | mehr Streifen, Hubschrauber beobachtet |
-| 3 | 200 | schwere Einsatzwagen, die einkesseln |
-| 4 | 320 | Straßensperren |
-| 5 | 480 | Militär-Geländewagen |
-| 6 | 680 | bewaffneter Hubschrauber |
-| 7 | 920 | Panzer |
-| 8 | 1200 | mehr von allem |
-| 9 | 1550 | mehr von allem, schnellere Angriffe |
-| 10 | 2000 | Ufos mit Fangstrahl |
+| 2 | 800 | mehr Streifen, Hubschrauber beobachtet, Straßensperren |
+| 3 | 1500 | schwere Einsatzwagen, die einkesseln |
+| 4 | 2400 | Militär-Geländewagen, bewaffneter Hubschrauber |
+| 5 | 3600 | Panzer, schnellere Angriffe |
+| 6 | 5200 | Ufos mit Fangstrahl, mehr von allem |
 
-- Verfolger fahren auf die vorausberechnete Position des Spielers, weichen Hindernissen meist aus und setzen zurück, wenn sie feststecken. Sie lenken etwas schlechter als der Spieler, damit enge Kurven sie abschütteln.
+- Verfolger teilen sich auf: hetzen, abfangen, von der Seite kommen. Sie kennen das Straßennetz, sind etwas schneller als der Spieler und werden mit jedem Stern schlauer. In engen Kurven und bei Gegenverkehr wird man sie los.
+- Sie fahren auf die vorausberechnete Position des Spielers, weichen Hindernissen meist aus und setzen zurück, wenn sie feststecken. Sie lenken etwas schlechter als der Spieler, damit enge Kurven sie abschütteln.
 - Verfolger erscheinen außerhalb des Bildes, nie direkt vor dem Spieler.
 - Angriffe aus der Luft und von Panzern werden mindestens 1,2 Sekunden vorher am Boden rot markiert.
 
@@ -138,7 +147,7 @@ Endlos und bei jeder Runde neu, aus Kacheln von 64 x 64 m mit Startwert. Straße
 - **Schrott:** Das Auto hat keinen Zustand mehr. Ab 35 % qualmt es, dann lohnt sich das Umsteigen.
 - **Ausgeknockt:** zu Fuß keine Herzen mehr.
 
-**Zu Fuß:** Aussteigen geht jederzeit. Einsteigen geht in jedes langsame oder stehende Fahrzeug, auch in Einsatzfahrzeuge. Polizisten steigen ebenfalls aus. Im Wasser können sie nicht folgen, nach etwa 8 Sekunden kommen dort aber Angriffe. Der Spieler wird nie durch einen Fehler der Gegner aus dem Auto geworfen.
+**Zu Fuß:** Aussteigen geht jederzeit. Einsteigen geht in jedes langsame oder stehende Fahrzeug, auch in Einsatzfahrzeuge, Boote und den normalen Verkehr. Die Fahrer rennen weg. Polizisten steigen ebenfalls aus. Im Wasser können sie nicht folgen, nach etwa 8 Sekunden kommen dort aber Angriffe. Der Spieler wird nie durch einen Fehler der Gegner aus dem Auto geworfen.
 
 **Gewalt:** comichaft und kinderfreundlich. Kein Blut. Menschen springen zur Seite oder sind kurz benommen.
 
@@ -152,13 +161,14 @@ Jedes hat Tempo, Lenkung, Zustand und Gewicht und fährt sich spürbar anders. N
 - **Sport:** Donnerbolzen, Dünenfloh (Buggy), Flachmann, Zitronenpfeil (Rennwagen)
 - **Brummer:** Linie 13 (Bus), Müllmops, Löschzug, Stampfer (Monstertruck), Eiswagen
 - **Verrückt:** Badewanne (fährt auch auf Wasser), Toaster, Wurstmobil, Rennsofa, Goldesel, Schneeflitzer
+- **Boote** (nur auf der Karte zu finden, nicht in der Garage): Flitzwelle, Krabbenkutter, Dicke Bertha (Frachter), Riesenente
 
-Freischalten nur auf drei Wegen: gezielt mit Spielgeld kaufen (100 bis 900), durch Missionen (Badewanne, Toaster) oder an Geheimorten (Wurstmobil Land, Rennsofa Stadt, Goldesel Wüste, Schneeflitzer Schnee).
+Freischalten nur auf drei Wegen: gezielt mit Spielgeld kaufen (100 bis 900), durch Missionen (Badewanne, Toaster) oder an besonderen Orten (Wurstmobil am Grillplatz, Rennsofa im Wohnzimmer im Freien, Goldesel im Goldenen Tempel, Schneeflitzer am Eispalast).
 
 - **Verbessern:** Motor, Lenkung, Panzerung, je 3 Stufen pro Auto.
 - **Lackieren:** 8 Farben pro Auto, ohne Einfluss auf die Werte.
 - **Figuren:** mindestens 8 eigene Figuren mit Lauftempo, Schwimmtempo und Herzen.
-- **Missionen:** laufen über mehrere Runden, mit Fortschrittsbalken und Belohnung zum Abholen. Beispiele: 10 Verfolger zerstören, 10 km fahren, 15 Mal umsteigen, Stufe 7 erreichen.
+- **Missionen:** laufen über mehrere Runden, mit Fortschrittsbalken und Belohnung zum Abholen. Beispiele: 10 Verfolger zerstören, 10 km fahren, 15 Mal umsteigen, 3 Sterne holen, 5 km Boot fahren.
 
 Richtwert: Eine normale Runde bringt 40 bis 80 Spielgeld.
 
@@ -168,7 +178,7 @@ Motor (Tonhöhe nach Tempo), Sirenen (Lautstärke nach Abstand), Crashs, Explosi
 
 ## Bestenliste (Supabase)
 
-- Gespeichert werden nur Spitzname (3 bis 14 Zeichen), Punkte, Stufe, Fahrzeug und Zeitpunkt. Keine E-Mail, keine Anmeldung, keine Gerätekennung.
+- Gespeichert werden nur Spitzname (3 bis 14 Zeichen), Punkte, Sterne, Fahrzeug und Zeitpunkt. Keine E-Mail, keine Anmeldung, keine Gerätekennung.
 - Anzeige: Top 50 heute und Top 50 insgesamt.
 - Row Level Security einschalten. Öffentlich ist nur Lesen erlaubt. Eintragen nur über eine Edge Function, die Länge, erlaubte Zeichen, Schimpfwörter, Häufigkeit und plausible Punkte pro Spielzeit prüft.
 - In den Code darf nur der öffentliche Schlüssel (publishable/anon). Der `service_role`-Schlüssel darf niemals ins Repository.
@@ -185,7 +195,7 @@ Motor (Tonhöhe nach Tempo), Sirenen (Lautstärke nach Abstand), Crashs, Explosi
 ## Etappen
 
 1. **Fahrgefühl:** Welt mit einem Biom, Startauto, Lenkung, Kamera, Staub, Zusammenstöße, Streifenwagen, Ende und Neustart. Erst weitermachen, wenn die Nutzerin das Fahren gut findet.
-2. **Jagd:** alle Stufen, Hubschrauber, Sperren, Panzer, Ufos, Geschnappt-Balken.
+2. **Jagd:** alle Sterne, Hubschrauber, Sperren, Panzer, Ufos, Geschnappt-Balken.
 3. **Zu Fuß:** Aussteigen, Umsteigen, Polizisten, Schwimmen, Verkehr.
 4. **Welt:** alle vier Biome, Schanzen, Drift, Power-ups, Geheimorte, Minikarte.
 5. **Sammeln:** Geld, Garage, alle Fahrzeuge, Verbessern, Lackieren, Figuren, Missionen.
@@ -198,7 +208,7 @@ Motor (Tonhöhe nach Tempo), Sirenen (Lautstärke nach Abstand), Crashs, Explosi
 - Lokal starten mit `python3 -m http.server 8000`.
 - Mit Playwright als Handy im Querformat (844 x 390) und im Hochformat (390 x 844) öffnen, Screenshots ansehen, Konsole muss fehlerfrei sein.
 - Eine Runde automatisch fahren lassen: lenken, aussteigen, einsteigen, Ende, Neustart.
-- Für Tests `?stufe=7` und `?seed=123` unterstützen. Runden mit Testparametern kommen nie in die Bestenliste.
+- Für Tests `?stufe=4` (Sterne), `?seed=123` und `?biom=wueste` unterstützen. Runden mit Testparametern kommen nie in die Bestenliste.
 - Nach dem Push prüfen, dass die GitHub-Pages-Seite wirklich lädt.
 
 ## Stand
@@ -210,4 +220,5 @@ Motor (Tonhöhe nach Tempo), Sirenen (Lautstärke nach Abstand), Crashs, Explosi
 - [x] Etappe 5: Sammeln
 - [x] Etappe 6: Ton und Feinschliff
 - [x] Etappe 7: Veröffentlichen. Die Angaben im Impressum fehlen noch, nur die Nutzerin kann sie nennen
+- [x] Umbau in Version 0.9.0 nach Rückmeldung der Nutzerin: feste große Karte, Boote, 6 Sterne, schlauere Polizei, lockere Lenkung, neue Figur, schlankes Menü. Rückmeldung vom Handy steht noch aus
 - [ ] Etappe 8: Bestenliste. Gebaut und mit nachgestelltem Server getestet, aber ausgeschaltet. Es fehlt die Zustimmung der Nutzerin zum Supabase-Projekt, danach weiter mit `supabase/README.md`

@@ -1,15 +1,16 @@
 // Der Spieler: im Auto, zu Fuß und im Wasser. Ein- und Aussteigen, Power-ups, Zustand.
-import { ATTACKS, BUST, DAMAGE, EFFECTS, FIGURES, FOOT, POWERUPS, SCORE, VEHICLES } from './config.js';
-import { carDistance, clamp, drive, settle } from './physics.js';
-import { makeArrow, makeCar, makeFigure, rgb } from './models.js';
+import { ATTACKS, BUST, DAMAGE, EFFECTS, FIGURES, FOOT, POWERUPS, SCORE, VEHICLES, WORLD } from './config.js';
+import { angleDiff, carDistance, clamp, drive, settle } from './physics.js';
+import { makeCar, makeFigure, rgb } from './models.js';
 import { fall, fling, pushOut } from './people.js';
 import { makeEntity, showCar } from './traffic.js';
+import { Trail, walkPath } from './weg.js';
+import * as K from './karte.js';
 
 export class Player {
   constructor(scene) {
     this.scene = scene;
-    this.arrow = makeArrow();
-    scene.add(this.arrow);
+    this.trail = new Trail(scene);
     this.target = { x: 0, z: 0, vx: 0, vz: 0, h: 0, speed: 0, foot: false, water: false };
     this.power = [];
   }
@@ -25,7 +26,7 @@ export class Player {
     this.car.role = 'spieler';
     this.scene.add(this.car.model.root, this.figure.root);
     this.me = { x: start.x, z: start.z, h: start.h, vx: 0, vz: 0, y: 0, vy: 0, dazed: 0, px: 0, pz: 0, py: 0 };
-    this.foot = this.showcase = false;
+    this.foot = false;
     this.hearts = this.look.hearts;
     this.bust = 0;      // 0 bis 1, bei 1 geschnappt
     this.time = 0;
@@ -38,23 +39,10 @@ export class Player {
     this.drift = 0;
     this.driftRest = 0;
     this.power.length = 0;
-    this.near = null;
+    this.near = this.goal = this.path = this.left = null;
+    this.trail.mesh.visible = false;
+    this.seek = this.manual = 0;
     this.aim();
-  }
-
-  /** In der Garage: Fahrzeug oder Figur zeigen, Gesperrtes als schwarze Silhouette */
-  present(locked, figure) {
-    const { v, model } = this.car;
-    v.h = v.ph = 0.35;
-    this.showcase = figure;
-    this.figure.root.visible = figure;
-    model.root.visible = !figure;
-    model.root.scale.setScalar(Math.min(1, 5.6 / v.type.length)); // auch der Bus passt ins Schaufenster
-    (figure ? this.figure : model).cover(locked);
-  }
-
-  turn(dt) {
-    this.car.v.h += dt * 0.5;
   }
 
   get v() {
@@ -92,13 +80,30 @@ export class Player {
     else this.ride(input, g, dt);
     this.aim();
     this.near = this.foot && !this.me.dazed ? this.findCar(g) : null;
+    // Angekommen: von allein einsteigen
+    if (this.foot && this.goal && this.near === this.goal && this.manual <= 0 && !input.brake && !this.lift) this.enter(this.goal, g);
+    this.tide(g, dt);
+  }
+
+  /** Weit draußen auf dem Meer treibt die Strömung zurück zur Insel */
+  tide(g, dt) {
+    const s = this.foot ? this.me : this.car.v, out = -WORLD.shore - K.coast(s.x, s.z);
+    if (out < 0) return void (this.drifting = false);
+    if (!this.drifting && out > 6) {
+      this.drifting = true;
+      g.hint('Starke Strömung! Zurück zur Insel.');
+    }
+    const d = Math.hypot(s.x, s.z), pull = Math.min(46, 6 + out * 0.9) * dt;
+    s.vx -= (s.x / d) * pull;
+    s.vz -= (s.z / d) * pull;
+    if (!this.foot && out > 14) s.h += clamp(angleDiff(Math.atan2(-s.x, -s.z), s.h), -1.6 * dt, 1.6 * dt);
   }
 
   // -------------------------------------------------------------- Im Auto
   ride(input, g, dt) {
     const v = this.car.v, { effects, world } = g;
     v.surface = world.surface(v.x, v.z);
-    const turbo = this.power.some((p) => p.id === 'turbo');
+    const turbo = this.power.some((p) => p.id === 'turbo'), sail = v.type.boat;
     v.boost = turbo ? POWERUPS.turbo.speed : 1;
     v.engine = 1;
     drive(v, input.steer, input.brake, dt);
@@ -113,7 +118,7 @@ export class Player {
     if (turbo) effects.flame(v);
 
     // Drift
-    if (Math.abs(v.slide) > 6.5 && v.forward > 7 && !v.air && !input.brake) {
+    if (Math.abs(v.slide) > 7.5 && !sail && v.forward > 7 && !v.air && !input.brake) {
       this.drift += dt;
       this.driftRest = 0.25;
       g.count('driftzeit', dt);
@@ -146,7 +151,15 @@ export class Player {
       return;
     }
     const wet = world.surface(p.x, p.z) === 'wasser';
-    p.h += input.steer * FOOT.turn * (wet ? 0.8 : 1) * dt;
+    this.lookout(g, dt);
+    if (input.steer) this.manual = FOOT.manual; // wer lenkt, bestimmt selbst
+    else this.manual -= dt;
+    if (input.steer) p.h += input.steer * FOOT.steer * dt;
+    else if (this.path && this.manual <= 0) {
+      while (this.path.length > 1 && Math.hypot(this.path[0][0] - p.x, this.path[0][1] - p.z) < 2) this.path.shift();
+      const [tx, tz] = this.path[0], turn = angleDiff(Math.atan2(tx - p.x, tz - p.z), p.h);
+      p.h += clamp(turn, -FOOT.turn * dt, FOOT.turn * dt);
+    }
     const pace = input.brake ? 0 : wet ? this.look.swim : this.look.run, k = 1 - Math.exp(-(wet ? 4 : 11) * dt);
     p.vx += (Math.sin(p.h) * pace - p.vx) * k;
     p.vz += (Math.cos(p.h) * pace - p.vz) * k;
@@ -178,6 +191,30 @@ export class Player {
       if ((p.x - v.x) * vx + (p.z - v.z) * vz <= 0) continue;
       this.hurt(20, g);
       fling(p, v.vx * 0.5, v.vz * 0.5, 7, 0.9);
+      return;
+    }
+  }
+
+  /** Sucht zweimal pro Sekunde das nächste Fahrzeug und den Weg dorthin */
+  lookout(g, dt) {
+    if (this.goal && (this.goal.v.wreck || this.goal.v.sink || this.goal.role === 'verfolger')) this.goal = this.path = null;
+    if ((this.seek -= dt) > 0) return;
+    this.seek = 0.4;
+    const p = this.me, list = [];
+    if (this.left && (this.time - this.leftAt > 9 || Math.hypot(this.left.v.x - p.x, this.left.v.z - p.z) > 30)) this.left = null;
+    for (const e of g.traffic.list) {
+      const v = e.v;
+      if (v.wreck || v.sink || e === this.left || v.hp < v.type.hp * 0.2) continue;
+      const d = Math.hypot(v.x - p.x, v.z - p.z);
+      if (d < FOOT.seek) list.push([d + (e.role === 'verkehr' ? 9 : 0) - (e === this.goal ? 7 : 0), e]);
+    }
+    list.sort((a, b) => a[0] - b[0]);
+    this.goal = this.path = null;
+    for (const [, e] of list.slice(0, 4)) {
+      const path = walkPath(g.world, g.cars, p.x, p.z, e.v);
+      if (!path || path.length > 74) continue;
+      this.goal = e;
+      this.path = path;
       return;
     }
   }
@@ -222,6 +259,10 @@ export class Player {
     this.drift = 0;
     this.bust = 0;
     this.hurtPause = 0.8;
+    this.left = e;
+    this.leftAt = this.time;
+    this.goal = this.path = null;
+    this.seek = this.manual = 0;
     this.figure.root.visible = true;
     g.traffic.adopt(e);
     this.aim();
@@ -245,7 +286,10 @@ export class Player {
   enter(e, g) {
     const police = VEHICLES[e.kind].group === 'polizei';
     if (g.enemies.list.includes(e)) g.enemies.evict(e, g); // die Besatzung purzelt heraus
-    else g.traffic.take(e);
+    else {
+      if (e.role === 'verkehr') g.people.flee(e.v); // wer drin saß, springt heraus und rennt davon
+      g.traffic.take(e);
+    }
     if (e.simple) {
       this.scene.remove(e.model.root);
       e.model = makeCar(e.kind, { paint: e.paint });
@@ -258,7 +302,8 @@ export class Player {
     this.foot = false;
     this.swim = 0;
     this.bust = 0;
-    this.near = null;
+    this.near = this.goal = this.path = null;
+    this.trail.mesh.visible = false;
     this.figure.root.visible = false;
     this.aim();
     g.count('umgestiegen', 1);
@@ -343,21 +388,13 @@ export class Player {
   }
 
   render(alpha, dt, time) {
-    if (this.showcase) {
-      const v = this.car.v;
-      this.figure.root.position.set(v.x, 0, v.z);
-      this.figure.root.scale.setScalar(2.9);
-      this.figure.root.rotation.order = 'YXZ';
-      this.figure.root.rotation.set(-0.42, 0.7 + Math.sin(time * 0.8) * 0.45, 0); // zurückgelehnt, damit man das Gesicht sieht
-      this.figure.pose('lauf', time * 0.7, 0.7);
-      return this.figure.root.position;
-    }
     if (!this.foot) return showCar(this.car, alpha, dt, time);
     const p = this.me, r = this.figure.root;
     r.position.set(p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha, p.pz + (p.z - p.pz) * alpha);
     r.rotation.y = p.h;
     const pace = Math.hypot(p.vx, p.vz);
-    this.figure.pose(p.dazed > 0 || this.lift > 0 ? 'benommen' : this.swim ? 'schwimm' : pace > 1 ? 'lauf' : 'steh', time, clamp(pace / 9, 0.3, 1));
+    this.figure.pose(p.dazed > 0 || this.lift > 0 ? 'benommen' : this.swim ? 'schwimm' : pace > 1 ? 'lauf' : 'steh', time, pace);
+    this.trail.draw(r.position.x, r.position.z, this.lift > 0 || p.dazed > 0 ? null : this.path, this.goal ? this.goal.v.r + 1.4 : 0, time);
     r.visible = this.hurtPause <= 0 || (time * 9) % 1 < 0.7;
     return r.position;
   }

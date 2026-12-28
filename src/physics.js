@@ -1,5 +1,5 @@
 // Fahrverhalten und Zusammenstöße. Kennt keine Darstellung, nur Zahlen.
-import { DRIVE, SURFACES, UPGRADES, VEHICLES } from './config.js';
+import { DRIVE, SEA, SURFACES, UPGRADES, VEHICLES } from './config.js';
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const angleDiff = (a, b) => {
@@ -44,7 +44,7 @@ export function drive(v, steer, brake, dt) {
     v.accel = 0;
     return;
   }
-  const t = v.type, s = SURFACES[v.surface], extra = (t.terrain && t.terrain[v.surface]) || NONE;
+  const wet = v.surface === 'wasser', t = v.type, s = t.boat && wet ? SEA : SURFACES[v.surface], extra = (t.terrain && t.terrain[v.surface]) || NONE;
   const rate = steer === 0 || steer * v.steer < 0 ? DRIVE.steerOut : DRIVE.steerIn;
   v.steer += clamp(steer - v.steer, -rate * dt, rate * dt);
 
@@ -72,14 +72,18 @@ export function drive(v, steer, brake, dt) {
   let side = -v.vx * fz + v.vz * fx;
 
   // Seitlicher Halt: Das Auto rutscht und fängt sich
-  const loss = 1 - DRIVE.slideGripLoss * Math.abs(v.steer) * clamp(pace / t.speed, 0, 1);
+  const loose = t.crew === undefined ? DRIVE.slideLoose * clamp((Math.abs(side) - DRIVE.slideFrom) / 7, 0, 1) : 0; // Einsatzwagen brechen nicht aus
+  const loss = (1 - DRIVE.slideGripLoss * Math.abs(v.steer) * clamp(pace / t.speed, 0, 1)) * (1 - loose);
   const grip = t.grip * s.grip * (extra.grip || 1) * loss * (brake && f > 4 ? DRIVE.brakeGrip : 1);
   const kept = side * Math.exp(-grip * dt);
   if (f > 0 && !brake) f = Math.sqrt(f * f + (side * side - kept * kept) * DRIVE.slideKeep);
   side = kept;
 
   // Gas und Bremse
-  if (brake) {
+  if (t.boat && !wet) { // auf Grund gelaufen, nur langsam rückwärts geht es wieder los
+    f = brake ? Math.max(-4, f - DRIVE.reverseAccel * dt) : f * Math.exp(-4.5 * dt);
+    side *= Math.exp(-6 * dt);
+  } else if (brake) {
     if (f > 0.3) f = Math.max(0, f - DRIVE.brake * dt);
     else f = Math.max(-t.reverse, f - DRIVE.reverseAccel * dt);
   } else if (v.engine > 0) {
@@ -197,7 +201,7 @@ function bounce(v, s, ax, az, onHit) {
 /** Auto gegen feste Körper. onHit(v, Aufpralltempo, x, z, Körper) */
 export function hitSolids(v, world, onHit) {
   world.near('solids', v.x, v.z, v.arm + v.r, (s) => {
-    if (v.y > s.top) return;
+    if (v.y > s.top || (s.sea && !v.type.boat)) return;
     for (const o of v.spots) bounce(v, s, Math.sin(v.h) * o, Math.cos(v.h) * o, onHit);
   });
   // Eine Schanze ist nur von vorn befahrbar, von hinten und oben an der Seite ist sie eine Wand
@@ -217,6 +221,7 @@ export function hitItems(v, world, onSmash) {
   if (v.y > 1.5) return;
   found.length = 0;
   world.near('items', v.x, v.z, v.arm + v.r, (it) => {
+    if (it.wet && !v.type.swims) return;
     for (const o of v.spots) {
       const x = v.x + Math.sin(v.h) * o, z = v.z + Math.cos(v.h) * o;
       const d = it.hw ? boxDistance(it, x, z).d : Math.hypot(it.x - x, it.z - z) - it.r;

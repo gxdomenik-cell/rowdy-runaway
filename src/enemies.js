@@ -1,4 +1,6 @@
-// Alle Verfolger: Streifen, Einsatzwagen, Geländewagen, Panzer, Straßensperren, Hubschrauber und Ufos.
+// Alle Verfolger: Streifen, Einsatzwagen, Geländewagen, Panzer, Boote, Straßensperren, Hubschrauber und Ufos.
+// Jede Streife hat eine Rolle: hetzer hängt sich dran, abfaenger fährt dorthin, wo der Spieler gleich ist,
+// flanke kommt von der Seite. Versperren Häuser den Weg, nehmen sie die Straßen.
 import { BoxGeometry, Mesh, MeshBasicMaterial } from '../vendor/three.module.js';
 import { ATTACKS, DAMAGE, EFFECTS, FOOT, LEVELS, PATROL, SCORE, VEHICLES } from './config.js';
 import { DISC } from './attacks.js';
@@ -6,12 +8,14 @@ import { angleDiff, boxDistance, clamp, drive, settle, tumble } from './physics.
 import { makeHeli, makePart, makeUfo, rgb } from './models.js';
 import { fling } from './people.js';
 import { makeEntity, showCar, wreckPose } from './traffic.js';
+import * as K from './karte.js';
 
-const PAINT = { streife: rgb('#4b2f8f'), mannschaft: rgb('#35206b'), gelaende: rgb('#6f7d3c'), panzer: rgb('#6f7d3c') };
+const PAINT = { streife: rgb('#4b2f8f'), mannschaft: rgb('#35206b'), gelaende: rgb('#6f7d3c'), panzer: rgb('#6f7d3c'), wasserstreife: rgb('#4b2f8f') };
 const colorOf = (e) => PAINT[e.kind] || rgb(e.paint || VEHICLES[e.kind].paint);
 const GROUND = ['streife', 'mannschaft', 'gelaende', 'panzer'];
 const rnd = (a, b) => a + Math.random() * (b - a);
-const ANGLES = [0, 0.3, -0.3, 0.62, -0.62, 1, -1];
+const KINDS = [...GROUND, 'heli', 'kampfheli', 'ufo'];
+const ANGLES = [0, 0.26, -0.26, 0.55, -0.55, 0.9, -0.9, 1.3, -1.3];
 // Plätze rund um den Spieler, an denen Einsatzwagen ihn einkesseln: seitlich, voraus
 const SLOTS = [[3.6, 6], [-3.6, 6], [0, 11]];
 
@@ -33,7 +37,7 @@ export class Enemies {
     for (const a of this.air) this.scene.remove(a.model.root, a.spot);
     this.list.length = this.air.length = 0;
     this.wait = PATROL.firstAt;
-    this.block = 6;
+    this.block = 5;
     this.airWait = 1.5;
     this.seen = 0; // im Suchscheinwerfer
   }
@@ -47,9 +51,10 @@ export class Enemies {
 
   // -------------------------------------------------------------- Erscheinen
   add(kind, x, z, h, speed, more = {}) {
-    const e = makeEntity(kind, x, z, h, speed);
+    const e = makeEntity(kind, x, z, h, speed), clever = Math.random() < this.brains;
     Object.assign(e, {
       role: 'verfolger', think: 0, aim: h, reverse: 0, stuck: 0, stunned: 0, dash: 0, fire: rnd(1.5, 3),
+      job: clever ? (Math.random() < 0.55 ? 'abfaenger' : 'flanke') : 'hetzer', plan: rnd(0, 0.5), path: null,
       flank: rnd(-1, 1), slot: Math.floor(rnd(0, SLOTS.length)), ...more,
     });
     this.scene.add(e.model.root);
@@ -58,61 +63,89 @@ export class Enemies {
   }
 
   spawn(kind, g) {
-    const t = g.player.target, ahead = t.speed > 3 ? Math.atan2(t.vx, t.vz) : t.h;
-    for (let tries = 0; tries < 24; tries++) {
-      // Von hinten oder von der Seite, nie von vorn. Panzer sind langsam und kommen eher seitlich.
-      const a = kind === 'panzer' ? ahead + (Math.random() < 0.5 ? 1 : -1) * rnd(0.75, 1.5) : ahead + Math.PI + rnd(-1.75, 1.75);
+    const t = g.player.target, ahead = t.speed > 3 ? Math.atan2(t.vx, t.vz) : t.h, boat = VEHICLES[kind].boat;
+    for (let tries = 0; tries < 26; tries++) {
+      // Von hinten oder von der Seite, nie genau von vorn. Panzer sind langsam und kommen eher seitlich.
+      const a = kind === 'panzer' ? ahead + (Math.random() < 0.5 ? 1 : -1) * rnd(0.75, 1.5) : ahead + Math.PI + rnd(-1.9, 1.9);
       const d = rnd(PATROL.spawnMin, PATROL.spawnMax);
-      const x = t.x + Math.sin(a) * d, z = t.z + Math.cos(a) * d;
-      if (!g.world.has(x, z) || g.onScreen(x, z) || g.world.surface(x, z) === 'wasser') continue;
+      let x = t.x + Math.sin(a) * d, z = t.z + Math.cos(a) * d, h = null;
+      const road = !boat && tries < 18 && K.nearestRoad(x, z); // am liebsten auf einer Straße
+      if (road) {
+        const dir = (t.x - road.x) * (road.seg.bx - road.seg.ax) + (t.z - road.z) * (road.seg.bz - road.seg.az) > 0 ? 1 : -1;
+        const q = g.traffic.lane(road.seg.edge, road.s, dir);
+        (x = q.x), (z = q.z), (h = q.h);
+      } else if (!boat && tries < 10) continue;
+      if (!g.world.has(x, z) || g.onScreen(x, z) || Math.hypot(x - t.x, z - t.z) < 60 || (g.world.surface(x, z) === 'wasser') !== !!boat) continue;
       let blocked = false;
       g.world.near('solids', x, z, 5, () => (blocked = true));
       if (blocked || g.cars.some((v) => Math.hypot(v.x - x, v.z - z) < 9)) continue;
-      return this.add(kind, x, z, Math.atan2(t.x - x, t.z - z), kind === 'panzer' ? 8 : 20);
+      return this.add(kind, x, z, h ?? Math.atan2(t.x - x, t.z - z), kind === 'panzer' ? 8 : 22);
     }
     return null;
   }
 
-  /** Straßensperre weit voraus auf der Straße, außerhalb des Bildes */
+  /** Straßensperre weit voraus auf der Straße des Spielers, außerhalb des Bildes */
   roadblock(g) {
-    const t = g.player.target, w = g.world;
-    if (t.speed < 9) return false;
-    const axis = Math.abs(t.vx) > Math.abs(t.vz) ? 1 : 0, dir = Math.sign(axis ? t.vx : t.vz);
-    const line = Math.floor((axis ? t.z : t.x) / 64);
-    for (const l of [line, line + 1, line - 1]) {
-      if (!w.isRoad(axis, l)) continue;
-      const along = (axis ? t.x : t.z) + dir * rnd(84, 100), m = w.roadAt(axis, l, along), s = w.roadSlope(axis, l, along);
-      const x = axis ? along : m, z = axis ? m : along;
-      if (!w.has(x, z) || g.onScreen(x, z) || g.cars.some((v) => Math.hypot(v.x - x, v.z - z) < 12)) continue;
-      if (w.near('solids', x, z, 6, () => {}) > 0) continue;
-      const h = axis ? Math.atan2(1, s) : Math.atan2(s, 1), fx = Math.sin(h), fz = Math.cos(h);
-      const at = (side, front) => [x + fz * side + fx * front * -dir, z - fx * side + fz * front * -dir];
-      const kind = g.level >= 6 ? 'gelaende' : 'streife';
-      for (const side of [-2.7, 2.7]) this.add(kind, ...at(side * 1.15, 0), h + Math.PI / 2 + side * 0.08, 0, { block: true });
-      for (const side of [-4.6, 0, 4.6]) {
-        const [bx, bz] = at(side, 6.5), mesh = barrier();
-        mesh.position.set(bx, 0, bz);
-        mesh.rotation.y = h;
-        w.addLoose({ x: bx, z: bz, ry: h, hw: 1.4, hd: 0.25, r: 0.5, loss: 0.16, mesh, parts: BARRIER_PARTS });
+    const t = g.player.target, w = g.world, road = K.nearestRoad(t.x, t.z, (q) => q.edge.kind === 'weg');
+    if (t.speed < 9 || !road || road.d > 14) return false;
+    // Der Straße folgen, an Kreuzungen möglichst geradeaus
+    let e = road.seg.edge, s = road.s, p = K.along(e, s), dir = p.dx * t.vx + p.dz * t.vz > 0 ? 1 : -1, left = rnd(86, 98);
+    for (let i = 0; i < 9; i++) {
+      const rest = dir > 0 ? e.len - s : s;
+      if (left < rest) {
+        s += dir * left;
+        break;
       }
-      return true;
+      left -= rest;
+      const node = dir > 0 ? e.b : e.a, q = K.along(e, dir > 0 ? e.len : 0), hx = q.dx * dir, hz = q.dz * dir;
+      let best = null, bd = -0.2;
+      for (const o of node.edges) if (o !== e && o.kind !== 'weg') {
+        const od = o.a === node ? 1 : -1, c = K.along(o, od > 0 ? 0 : o.len), dot = (c.dx * hx + c.dz * hz) * od;
+        if (dot > bd) (bd = dot), (best = { e: o, dir: od });
+      }
+      if (!best) return false;
+      ({ e, dir } = best);
+      s = dir > 0 ? 0 : e.len;
     }
-    return false;
+    p = K.along(e, s);
+    const { x, z } = p, dx = p.dx * dir, dz = p.dz * dir, h = Math.atan2(dx, dz);
+    const far = Math.hypot(x - t.x, z - t.z);
+    if (!w.has(x, z) || g.onScreen(x - dx * 9, z - dz * 9) || g.onScreen(x - dz * 5, z + dx * 5) || g.onScreen(x + dz * 5, z - dx * 5) || far < 70 || far > 104 || g.cars.some((v) => Math.hypot(v.x - x, v.z - z) < 9)) return false;
+    if (w.near('solids', x, z, 4, () => {}) > 3) return false;
+    const at = (side, back) => [x - dz * side - dx * back, z + dx * side - dz * back];
+    const kind = g.level >= 3 ? 'gelaende' : 'streife', gap = Math.random() < 0.5 ? -1 : 1; // eine Seite bleibt etwas offener
+    for (const side of [-2.7, 2.7]) this.add(kind, ...at(side * 1.15 + gap * 0.5, 0), h + Math.PI / 2 + side * 0.08, 0, { block: true });
+    if (g.level >= 2) this.add('mannschaft', ...at(-gap * 1.5, -7), h + Math.PI / 2, 0, { block: true });
+    for (const side of [-4.6, 0, 4.6]) {
+      const [bx, bz] = at(side, 6.5), mesh = barrier();
+      mesh.position.set(bx, 0, bz);
+      mesh.rotation.y = h;
+      w.addLoose({ x: bx, z: bz, ry: h, hw: 1.4, hd: 0.25, r: 0.5, loss: 0.16, mesh, parts: BARRIER_PARTS });
+    }
+    return true;
   }
 
   // -------------------------------------------------------------- Ablauf
   step(g, dt) {
-    const want = LEVELS[g.level], t = g.player.target;
+    const L = LEVELS[g.level], t = g.player.target, sea = t.water || (!t.foot && g.player.car.v.type.boat && K.coast(t.x, t.z) < 0);
+    // Je näher der nächste Stern, desto mehr sind gleichzeitig unterwegs
+    const next = LEVELS[g.level + 1], grow = clamp((g.points - L.from) / ((next ? next.from : L.from + 2500) - L.from), 0, 1), want = (this.want = {});
+    for (const k of KINDS) if (L[k]) want[k] = Math.round(L[k][0] + (L[k][1] - L[k][0]) * grow);
+    this.brains = L.schlau;
+    if (sea) { // auf dem Wasser kommen Boote, an Land wartet nur ein Rest
+      want.wasserstreife = Math.min(5, 1 + g.level + (grow > 0.5 ? 1 : 0));
+      for (const k of GROUND) if (want[k]) want[k] = Math.min(1, want[k]);
+    }
     if (g.state === 'ride') {
       this.wait -= dt * (this.seen > 0 ? 1.4 : 1); // im Scheinwerfer kommt Verstärkung schneller
       this.block -= dt;
       this.airWait -= dt;
       if (this.wait <= 0) {
         const crews = g.people.officers.length / 1.5;
-        const kind = GROUND.filter((k) => (want[k] || 0) > this.count(k) + (k === 'streife' ? crews : 0)).sort(() => Math.random() - 0.5)[0];
-        if (kind) this.wait = this.spawn(kind, g) ? want.gap * rnd(0.8, 1.2) : 0.2;
+        const kind = [...GROUND, 'wasserstreife'].filter((k) => (want[k] || 0) > this.count(k) + (k === 'streife' ? crews : 0)).sort(() => Math.random() - 0.5)[0];
+        if (kind) this.wait = this.spawn(kind, g) ? L.gap * rnd(0.8, 1.2) : 0.15;
       }
-      if (want.sperre && this.block <= 0) this.block = this.roadblock(g) ? want.sperre * rnd(0.8, 1.2) : 0.6;
+      if (L.sperre && this.block <= 0) this.block = this.roadblock(g) ? L.sperre * rnd(0.8, 1.2) : 0.5;
       if (this.airWait <= 0) {
         this.airWait = 1.5;
         for (const k of ['heli', 'kampfheli', 'ufo']) if ((want[k] || 0) > this.air.filter((a) => a.kind === k && !a.leaving).length) this.launch(k, g);
@@ -121,7 +154,6 @@ export class Enemies {
     for (let i = this.list.length - 1; i >= 0; i--) this.stepCar(this.list[i], i, g, dt);
     this.seen -= dt;
     for (let i = this.air.length - 1; i >= 0; i--) this.fly(this.air[i], i, g, want, dt);
-    this.crowd = t.foot;
   }
 
   drop(e, i) {
@@ -139,7 +171,7 @@ export class Enemies {
       return;
     }
     const d = Math.hypot(t.x - v.x, t.z - v.z);
-    if (d > PATROL.dropAt) {
+    if (d > PATROL.dropAt || (d > 80 && v.type.boat && !this.want?.wasserstreife)) {
       if (!e.block) this.wait = Math.min(this.wait, 0.8);
       return this.drop(e, i);
     }
@@ -157,6 +189,7 @@ export class Enemies {
     } else this.steer(e, g, d, dt);
     settle(v, g.world, dt);
     if (g.world.has(v.x, v.z)) g.effects.trail(v, dt, EFFECTS.dustRatePatrol);
+    if (v.type.boat && g.world.surface(v.x, v.z) !== 'wasser') v.hp -= dt * 30; // auf Grund gelaufen
     if (g.sinking(e, dt)) {
       // Ins Wasser gelockt zählt wie zerstört
       if (d < 45 || e.touched > 0) g.scorePatrol(e);
@@ -173,19 +206,33 @@ export class Enemies {
       e.stuck = 0;
       return drive(v, Math.sin(e.clock * 5) * 0.8, false, dt);
     }
+    const top = g.player.car.v.type.speed, swim = v.type.boat, pace = Math.hypot(v.vx, v.vz);
+    this.plan(e, g, d, dt);
     e.think -= dt;
     if (e.think <= 0) {
-      e.think = 0.07;
-      // Zielpunkt: dahin, wo der Spieler gleich ist. Aus der Ferne etwas versetzt, damit sie einkreisen.
-      const lead = Math.min(PATROL.leadMax, d / 34);
-      let side = clamp((d - 14) / 30, 0, 1) * 9 * e.flank, front = 0;
-      if (heavy && d < 42 && t.speed > 6) [side, front] = SLOTS[e.slot];
-      const fx = Math.sin(t.h), fz = Math.cos(t.h);
-      const tx = t.x + t.vx * lead + fz * side + fx * front, tz = t.z + t.vz * lead - fx * side + fz * front;
+      e.think = 0.06;
+      let tx, tz;
+      if (e.path) { // über die Straßen
+        while (e.path.length > 1 && Math.hypot(e.path[0][0] - v.x, e.path[0][1] - v.z) < 7 + pace * 0.22) e.path.shift();
+        [tx, tz] = e.path[0];
+      } else {
+        // Zielpunkt: dahin, wo der Spieler gleich ist, je nach Rolle etwas voraus oder daneben
+        const closing = Math.max(12, pace - (0.6 * (t.vx * (t.x - v.x) + t.vz * (t.z - v.z))) / (d || 1));
+        const lead = Math.min(PATROL.leadMax, (d / closing) * (e.job === 'hetzer' ? 0.75 : 1));
+        const far = clamp((d - 12) / 26, 0, 1);
+        let side = far * (e.job === 'flanke' ? 11 : 5) * (e.flank < 0 ? -1 : 1) * Math.abs(e.flank) ** 0.4, front = e.job === 'abfaenger' ? 7 * clamp(d / 30, 0.25, 1) : 0;
+        if (heavy && d < 42 && t.speed > 6) [side, front] = SLOTS[e.slot];
+        if (t.speed < 5) side = front = 0;
+        const fx = Math.sin(t.h), fz = Math.cos(t.h);
+        tx = t.x + t.vx * lead + fz * side + fx * front;
+        tz = t.z + t.vz * lead - fx * side + fz * front;
+      }
       e.aim = Math.atan2(tx - v.x, tz - v.z);
-      if (e.clock % 4.2 > 4.2 * (tank ? 0 : PATROL.careless)) e.aim = this.wayRound(e, g.world, e.aim, d);
+      if (tank || e.clock % 4.2 > 4.2 * PATROL.careless * (1.3 - this.brains)) e.aim = this.wayRound(e, g.world, e.aim, Math.hypot(tx - v.x, tz - v.z), swim);
     }
-    v.boost = d > PATROL.boostFrom && !tank ? PATROL.boost : 1;
+    // Weit hinten holen sie auf, direkt am Spieler sind sie nur etwas schneller als er
+    const tempo = LEVELS[g.level].tempo * (d > 48 ? PATROL.far : d > 20 ? PATROL.middle : PATROL.close);
+    v.boost = tank ? 1 : Math.max(1, (Math.min(top, 34) * tempo) / v.type.speed);
     v.engine = e.stunned > 0 ? 0.25 : 1;
     if (tank) this.shoot(e, g, d, dt);
 
@@ -194,15 +241,15 @@ export class Enemies {
     const turn = angleDiff(e.aim, v.h);
     if (e.kind === 'gelaende') {
       if (e.dash < -3.5 && d < 20 && d > 7 && Math.abs(turn) < 0.25) e.dash = 0.8;
-      if (e.dash > 0) v.boost = 1.35;
+      if (e.dash > 0) v.boost *= 1.22;
     }
 
     // Festgefahren: zurücksetzen und neu ansetzen
-    const pace = Math.hypot(v.vx, v.vz);
     e.stuck = pace < 2.2 && e.reverse <= 0 && d > PATROL.parkAt + 3 ? e.stuck + dt : 0;
     if (e.stuck > 0.6) {
       e.stuck = 0;
-      e.reverse = rnd(0.7, 1.1);
+      e.reverse = rnd(0.6, 0.95);
+      e.plan = 0;
     }
     if (e.reverse > 0) {
       e.reverse -= dt;
@@ -210,7 +257,9 @@ export class Enemies {
     }
     let limit = 99;
     // Enge Wende nah am Spieler: langsamer, sonst kreist sie nur um ihn herum
-    if (Math.abs(turn) > PATROL.tightTurn && d < 24) limit = PATROL.tightSpeed;
+    if (Math.abs(turn) > PATROL.tightTurn && (d < 24 || e.path)) limit = PATROL.tightSpeed;
+    // Der Spieler ist auf dem Meer: am Ufer anhalten
+    if (!swim && K.coast(t.x, t.z) < -12 && K.land(v.x + Math.sin(v.h) * 15, v.z + Math.cos(v.h) * 15) < 1 && g.world.surface(v.x + Math.sin(v.h) * 9, v.z + Math.cos(v.h) * 9) === 'wasser') limit = 0;
     if (heavy && d < 15 && t.speed > 6 && SLOTS[e.slot][1] > 8) limit = Math.min(limit, t.speed * 0.86); // bremst den Spieler aus
     if (t.foot) {
       // Spieler zu Fuß: heranfahren, anhalten, aussteigen
@@ -222,25 +271,57 @@ export class Enemies {
     drive(v, clamp(turn * 2.6, -1, 1), v.forward > limit + 1.5 && v.forward > 1, dt);
   }
 
-  /** Sucht die Richtung, die frei von Hindernissen und Wasser ist und am nächsten am Ziel liegt. */
-  wayRound(e, world, aim, d) {
-    const v = e.v, look = clamp(Math.hypot(v.vx, v.vz) * 0.75, 7, 19), solids = [];
-    world.near('solids', v.x, v.z, look + 2, (s) => solids.push(s));
-    const wet = world.hasWater(v.x, v.z, look);
-    if (!solids.length && !wet) return aim;
+  /** Freie Sicht zum Spieler? Sonst über die Straßen fahren. */
+  plan(e, g, d, dt) {
+    if ((e.plan -= dt) > 0) return;
+    e.plan = rnd(0.45, 0.7);
+    const v = e.v, t = g.player.target;
+    if (v.type.boat || d < 11) return void (e.path = null);
+    if (this.clear(g.world, v.x, v.z, t.x + t.vx * 0.4, t.z + t.vz * 0.4)) return void (e.path = null);
+    const aim = 0.5 + d / 60, from = K.nearestRoad(v.x, v.z), to = K.nearestRoad(t.x + t.vx * aim, t.z + t.vz * aim) || K.nearestRoad(t.x, t.z);
+    if (!from || !to) return void (e.path = null);
+    const path = K.route(from, to);
+    // Riesige Umwege lohnen nicht, dann lieber querfeldein
+    if (!path || path.length * 9 > d * 2.6 + 60) return void (e.path = null);
+    while (path.length > 1 && Math.hypot(path[0][0] - v.x, path[0][1] - v.z) < 9) path.shift();
+    e.path = path;
+  }
+
+  /** Liegt zwischen zwei Stellen kein Haus und kein Wasser? */
+  clear(world, x, z, tx, tz) {
+    const d = Math.hypot(tx - x, tz - z), n = Math.ceil(d / 4), solids = [];
+    world.near('solids', (x + tx) / 2, (z + tz) / 2, d / 2 + 2, (s) => !s.sea && s.reach > 1.6 && solids.push(s));
+    const wet = world.hasWater((x + tx) / 2, (z + tz) / 2, d / 2);
+    if (!solids.length && !wet) return true;
+    for (let i = 1; i < n; i++) {
+      const px = x + ((tx - x) * i) / n, pz = z + ((tz - z) * i) / n;
+      if (wet && world.surface(px, pz) === 'wasser') return false;
+      for (const s of solids) if (boxDistance(s, px, pz).d < 1.6) return false;
+    }
+    return true;
+  }
+
+  /** Sucht die Richtung, die frei von Hindernissen ist und am nächsten am Ziel liegt. swim: Boote bleiben im Wasser */
+  wayRound(e, world, aim, d, swim) {
+    const v = e.v, look = clamp(Math.hypot(v.vx, v.vz) * 0.8, 7, 21), solids = [];
+    world.near('solids', v.x, v.z, look + 2, (s) => (!s.sea || swim) && solids.push(s));
+    const wet = !swim && world.hasWater(v.x, v.z, look);
+    if (!solids.length && !wet && !swim) return aim;
     // Zuerst dorthin schauen, wohin das Auto in nächster Zeit überhaupt fahren kann
     const base = v.h + clamp(angleDiff(aim, v.h), -0.9, 0.9);
     const reach = Math.min(look, Math.max(6, d)), wide = v.r + 0.55;
+    let best = null, free = 0;
     for (const a of ANGLES) {
       const h = base + a * (e.flank < 0 ? -1 : 1), sx = Math.sin(h), sz = Math.cos(h);
-      let clear = true;
-      for (let s = 3.5; s <= reach && clear; s += 2.6) {
+      let s = 3.5, clear = true;
+      for (; s <= reach && clear; s += 2.4) {
         const x = v.x + sx * s, z = v.z + sz * s;
-        clear = !solids.some((b) => boxDistance(b, x, z).d < wide) && !(wet && world.surface(x, z) === 'wasser');
+        clear = !solids.some((b) => boxDistance(b, x, z).d < wide) && (swim ? K.land(x, z) < -1 : !(wet && world.surface(x, z) === 'wasser'));
       }
       if (clear) return a === 0 && Math.abs(angleDiff(aim, v.h)) > 0.9 ? aim : h;
+      if (s > free) (free = s), (best = h); // sonst dorthin, wo am längsten Platz ist
     }
-    return aim;
+    return best ?? aim;
   }
 
   // -------------------------------------------------------------- Panzer

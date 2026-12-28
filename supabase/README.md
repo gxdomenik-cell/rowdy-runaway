@@ -16,7 +16,7 @@ Ein Projekt darf erst angelegt werden, wenn die Nutzerin zugestimmt hat (siehe `
 
 ### Text für die Datenschutzseite
 
-> Wenn du nach einer Runde auf „Eintragen“ tippst, werden dein Spitzname, deine Punkte, die Stufe, das Fahrzeug und der Zeitpunkt gespeichert und sind für alle sichtbar. Bitte verwende keinen echten Namen. Die Spielzeit wird nur zur Prüfung übertragen und nicht gespeichert.
+> Wenn du nach einer Runde auf „Eintragen“ tippst, werden dein Spitzname, deine Punkte, deine Sterne, das Fahrzeug und der Zeitpunkt gespeichert und sind für alle sichtbar. Bitte verwende keinen echten Namen. Die Spielzeit wird nur zur Prüfung übertragen und nicht gespeichert.
 >
 > Die Liste liegt bei Supabase auf einem Server in Frankfurt. Beim Eintragen und beim Ansehen der Liste überträgt dein Gerät seine IP-Adresse an Supabase. Gegen Massen-Einträge merkt sich der Server die IP-Adresse kurz im Arbeitsspeicher, sie wird nicht zusammen mit deinem Eintrag gespeichert.
 >
@@ -24,6 +24,6 @@ Ein Projekt darf erst angelegt werden, wenn die Nutzerin zugestimmt hat (siehe `
 
 ## Was geprüft wird
 
-Länge, erlaubte Zeichen, Schimpfwörter, Häufigkeit und ob Punkte, Stufe und Spielzeit zusammenpassen. Die Spielzeit meldet das Handy selbst. Wer sich auskennt, kann also immer noch schummeln, nur nicht mehr mit beliebigen Zahlen.
+Länge, erlaubte Zeichen, Schimpfwörter, Häufigkeit und ob Punkte, Sterne und Spielzeit zusammenpassen. Die Spielzeit meldet das Handy selbst. Wer sich auskennt, kann also immer noch schummeln, nur nicht mehr mit beliebigen Zahlen.
 
 Einen Eintrag löschen: im Supabase-Tabelleneditor in `bestenliste` die Zeile entfernen.

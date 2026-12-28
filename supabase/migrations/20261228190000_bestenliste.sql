@@ -3,7 +3,7 @@ create table public.bestenliste (
   id bigint generated always as identity primary key,
   name text not null check (char_length(name) between 3 and 14 and name = btrim(name)),
   punkte integer not null check (punkte between 1 and 200000),
-  stufe smallint not null check (stufe between 1 and 10),
+  stufe smallint not null check (stufe between 1 and 6),
   fahrzeug text not null check (char_length(fahrzeug) between 3 and 20),
   erstellt timestamptz not null default now()
 );

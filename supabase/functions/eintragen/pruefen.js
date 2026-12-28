@@ -2,7 +2,7 @@
 
 // Muss zu VEHICLES und LEVELS in src/config.js passen, das prüft tests/probefahrt.mjs
 export const CARS = ['knubbel', 'familienkutsche', 'pritsche', 'gelbeeile', 'paketblitz', 'donnerbolzen', 'duenenfloh', 'flachmann', 'zitronenpfeil', 'linie13', 'muellmops', 'loeschzug', 'stampfer', 'eiswagen', 'badewanne', 'toaster', 'wurstmobil', 'rennsofa', 'goldesel', 'schneeflitzer'];
-export const LEVELS = [0, 100, 200, 320, 480, 680, 920, 1200, 1550, 2000];
+export const LEVELS = [0, 800, 1500, 2400, 3600, 5200];
 
 // So viele Punkte sind in einer Runde höchstens glaubhaft. Gemessen: Ein voll ausgebauter Stampfer schafft etwa 52 pro Sekunde.
 export const plausible = (seconds) => 500 + seconds * 120;

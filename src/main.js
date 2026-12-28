@@ -17,6 +17,8 @@ import { Ui } from './ui.js';
 import { Garage } from './garage.js';
 import { Update } from './update.js';
 import { Board, enabled } from './leaderboard.js';
+import { Studio } from './studio.js';
+import * as K from './karte.js';
 import * as save from './save.js';
 
 const STEP = 1 / 60;
@@ -32,11 +34,11 @@ const world = new World(scene), effects = new Effects(scene), player = new Playe
 const traffic = new Traffic(scene), people = new People(scene), attacks = new Attacks(scene), pickups = new Pickups(scene);
 const sound = new Sound(saved.settings);
 const input = new Input(ui.stage, (x, y) => ui.toStage(x, y));
-const freshRound = () => ({ money: 0, smashed: 0, destroyed: 0, combo: 0, comboLeft: 0, stats: {}, biomes: new Set(), secrets: new Set(), warned: false });
+const freshRound = () => ({ money: 0, smashed: 0, destroyed: 0, combo: 0, comboLeft: 0, stats: {}, biomes: new Set(), cells: new Map(), fresh: 0 });
 
 /** Alles, was die einzelnen Teile des Spiels voneinander wissen müssen */
 const g = {
-  state: 'menu', reason: '', points: 0, level: 0, time: 0, slow: 1, stop: 0, overFor: 0, round: freshRound(), cars: [],
+  saved, state: 'menu', reason: '', points: 0, level: 0, time: 0, slow: 1, stop: 0, overFor: 0, round: freshRound(), cars: [],
   world, effects, player, enemies, traffic, people, attacks, pickups, sound, view,
   onScreen: (x, z) => view.onScreen(x, z),
 
@@ -45,8 +47,8 @@ const g = {
     g.points += n;
     while (g.level < LEVELS.length - 1 && g.points >= LEVELS[g.level + 1].from) {
       g.level++;
-      g.best('stufe', g.level + 1);
-      ui.levelUp(g.level);
+      g.best('sterne', g.level + 1);
+      ui.star(g.level);
       sound.play('stufe');
     }
   },
@@ -68,12 +70,25 @@ const g = {
     effects.puff(player.target.x, player.target.z, 5);
     sound.play('power');
   },
+  /** Punkte gibt es nur, wenn man vorankommt. Im Kreis fahren bringt nichts. */
+  explore(t, dt) {
+    const r = g.round, id = Math.floor(t.x / SCORE.cell) * 9973 + Math.floor(t.z / SCORE.cell), seen = r.cells.get(id);
+    if (seen === undefined || g.time - seen > SCORE.forget) r.fresh = SCORE.fresh;
+    r.cells.set(id, g.time);
+    r.fresh -= dt;
+    if (r.fresh > 0 && player.moving) g.addPoints(SCORE.perSecond * clamp(t.speed / (t.foot ? 11 : 25), 0.3, 1.1) * dt);
+  },
+  hint(text) {
+    ui.note(text, '#38b6ff');
+  },
   jumped(air) {
+    if (g.round.fresh < 0) return;
     g.addPoints(SCORE.jump);
     g.count('spruenge');
     ui.float(`Sprung +${SCORE.jump}`, player.target.x, 3, player.target.z);
   },
   drifted(time) {
+    if (g.round.fresh < 0) return;
     const n = Math.min(SCORE.driftMax, Math.round(time * SCORE.drift));
     g.addPoints(n);
     ui.float(`Drift +${n}`, player.target.x, 3, player.target.z);
@@ -86,23 +101,31 @@ const g = {
     r.destroyed++;
     g.count('zerstoert');
     if (e.kind === 'panzer') g.count('panzer');
-    g.addPoints(type.points * r.combo);
     pickups.burst(e.v.x, e.v.z, type.coins);
+    if (r.fresh < -SCORE.lazy) return; // wer nur auf der Stelle kreist, bekommt nichts
+    g.addPoints(type.points * r.combo);
     ui.float(`+${type.points}${r.combo > 1 ? ` x${r.combo}` : ''}`, e.v.x, 3, e.v.z, r.combo > 1);
   },
-  foundSecret(e) {
-    const s = e.v, n = 5 * 64; // Kantenlänge einer Gegend
-    g.round.secrets.add(`${Math.floor(s.x / n)},${Math.floor(s.z / n)}`);
-    e.secret = null;
-    g.count('geheimorte');
-    g.unlock(e.kind);
+  /** Besonderer Ort in der Nähe? Wird für immer auf der großen Karte eingetragen. */
+  discover(t) {
+    for (const o of K.ORTE) {
+      if (Math.abs(o.x - t.x) > 40 || Math.abs(o.z - t.z) > 40 || saved.found.includes(o.id) || Math.hypot(o.x - t.x, o.z - t.z) > o.r + 13) continue;
+      saved.found.push(o.id);
+      g.count('orte');
+      g.addPoints(SCORE.place);
+      g.round.money += MONEY.secret;
+      ui.announce(o.name, `Entdeckt: ${saved.found.length} von ${K.ORTE.length}`);
+      sound.play('jubel');
+      keep();
+    }
   },
-  unlock(kind) {
-    const isNew = save.unlock(saved, kind);
-    ui.announce(isNew ? `${VEHICLES[kind].name}!` : 'Geheimort!', isNew ? 'Gehört jetzt dir, für immer' : `+${MONEY.secret} Münzen`);
-    if (isNew) keep();
-    else g.round.money += MONEY.secret;
+  /** In ein besonderes Fahrzeug eingestiegen */
+  foundSecret(e) {
+    e.secret = null;
+    if (VEHICLES[e.kind].boat || !save.unlock(saved, e.kind)) return;
+    ui.announce(`${VEHICLES[e.kind].name}!`, 'Gehört jetzt dir, für immer');
     sound.play('jubel');
+    keep();
   },
   /** Wasser: Autos gehen langsam unter. true, sobald nichts mehr zu sehen ist. */
   sinking(e, dt) {
@@ -164,10 +187,12 @@ world.onDrop = (tile) => {
 };
 
 // ---------------------------------------------------------------- Zustände
+let place = null; // Ort, dessen Name zuletzt zu lesen war
 function newWorld() {
   const seed = params.has('seed') ? Number(params.get('seed')) || 1 : (Math.random() * 2 ** 31) | 0;
   world.force = params.get('biom');
   world.reset(seed);
+  place = null;
   for (const part of [effects, traffic, people, attacks, pickups]) part.clear();
   enemies.reset();
   g.round = freshRound();
@@ -182,47 +207,45 @@ function newWorld() {
   input.release();
 }
 
+/** Zurück ins Startbild. Die Seite wechselt sofort, die neue Welt entsteht im nächsten Moment. */
 function toMenu() {
-  newWorld();
+  const stale = g.state !== 'menu';
   g.state = 'menu';
-  view.reset(true);
   openMenu();
+  if (!stale) return;
+  setTimeout(() => {
+    if (g.state !== 'menu') return;
+    newWorld();
+    view.reset(true);
+  }, 40);
 }
-
 function openMenu() {
-  g.state = 'menu';
   garage.money();
   ui.menu(saved);
   update?.check();
 }
 
 let update; // erst nach dem Aufbau, siehe unten
+const studio = new Studio(view);
 const garage = new Garage(saved, {
   keep,
+  studio,
   sound: (name) => sound.play(name),
-  close: () => {
-    if (g.state === 'garage') player.reset(world.start(), save.choice(saved));
-    openMenu();
+  close: () => (g.state === 'over' ? ui.show('ende') : openMenu()),
+  /** Auto oder Figur gewechselt: gleich im Startbild zeigen */
+  changed() {
+    if (g.state === 'menu') player.reset(world.start(), save.choice(saved));
   },
-  present(choice, locked, figure) {
-    player.reset(world.start(), choice);
-    player.present(locked, figure);
-  },
+  drive: () => (g.state === 'over' ? restart() : startRide()),
 });
-
-function openGarage() {
-  if (g.state === 'over') toMenu(); // aus der letzten Runde zurück ins Startbild
-  g.state = 'garage';
-  for (const e of [...traffic.list]) if (e.role === 'verkehr') traffic.remove(e); // niemand fährt durchs Schaufenster
-  ui.show('garage');
-  garage.open('autos');
-}
 
 function startRide() {
   const level = clamp(Number(params.get('stufe')) || 1, 1, LEVELS.length) - 1;
+  g.round.cells.clear();
   Object.assign(g, { state: 'ride', points: LEVELS[level].from, level, from: level, time: 0, slow: 1, stop: 0, overFor: 0, reason: '' });
-  g.best('stufe', level + 1);
+  g.best('sterne', level + 1);
   ui.ride(level);
+  if (view.side > 0.9) view.reset(false);
 }
 
 function restart() {
@@ -249,7 +272,7 @@ function endRide(reason) {
     if (reason === 'ausgeknockt') player.me.dazed = 1e9;
     sound.play('ende');
   }
-  ui.over({ reason, points, best: saved.best, record, level: g.level, destroyed: g.round.destroyed, money, done });
+  ui.over({ reason, points, best: saved.best, record, stars: g.level + 1, destroyed: g.round.destroyed, money, done });
   garage.money();
 }
 
@@ -258,26 +281,29 @@ function pause() {
   g.state = 'pause';
   input.release();
   sound.sleep();
-  ui.pause(true);
+  ui.show('pause');
 }
 function resume() {
   if (g.state !== 'pause') return;
   g.state = 'ride';
   input.release();
   sound.wake();
-  ui.pause(false);
+  ui.show('fahrt');
 }
 
-let doorAsked = false;
+let doorAsked = false, lookAt = 0;
 input.onTap = () => {
   if (g.state === 'menu' && ui.page === 'menu') startRide();
-  else if (g.state === 'over' && g.overFor > 1.1) restart();
+  else if (g.state === 'over' && ui.page === 'ende' && g.overFor > 1.1) restart();
+  else if (ui.page === 'karte') closeMap();
 };
 input.onKey = (code, e) => {
   if (e.target.closest?.('button, input') && ['Enter', 'Space', 'Tab'].includes(code)) return; // der Knopf reagiert selbst
   if (e.target.closest?.('input') || code === 'Tab') return;
+  if (ui.page === 'karte') return closeMap();
   if (code === 'Escape' && ui.page !== 'fahrt' && g.state !== 'ride' && g.state !== 'pause') return ui.onBack();
-  if (g.state === 'garage') {
+  if (code === 'KeyM' && g.state === 'ride') return openMap();
+  if (ui.page === 'garage') {
     if (code === 'ArrowLeft' || code === 'KeyA') garage.browse(-1);
     if (code === 'ArrowRight' || code === 'KeyD') garage.browse(1);
     if (code === 'Enter') garage.act();
@@ -289,18 +315,35 @@ input.onKey = (code, e) => {
   input.onTap();
 };
 ui.onDoor = () => (doorAsked = g.state === 'ride');
-ui.onBack = () => (g.state === 'over' ? toMenu() : garage.hooks.close());
-ui.onGarage = openGarage;
+/** Aus Garage und Co. geht es dorthin zurück, wo man herkam: ins Startbild oder zum Ergebnis */
+ui.onBack = () => (ui.page === 'ende' || g.state === 'menu' ? toMenu() : ui.show('ende'));
+ui.onGarage = () => {
+  ui.show('garage');
+  garage.open('autos');
+};
 ui.onMissions = () => {
-  if (g.state === 'over') toMenu();
   ui.show('missionen');
   garage.missions();
 };
+/** Große Karte: hält das Spiel an */
+function openMap() {
+  if (g.state === 'ride') {
+    g.state = 'pause';
+    input.release();
+    sound.sleep();
+  }
+  ui.openMap(g);
+}
+function closeMap() {
+  if (g.state === 'pause') resume();
+  else openMenu();
+}
+ui.onMap = openMap;
+ui.onMapClose = closeMap;
 // Die Bestenliste ist nur zu sehen, wenn in config.js eine Adresse steht
 const board = new Board(saved, keep);
 for (const b of document.querySelectorAll('[data-geh=onBoard]')) b.hidden = !enabled();
 ui.onBoard = () => {
-  if (g.state === 'over') toMenu();
   ui.show('bestenliste');
   board.open();
 };
@@ -421,11 +464,10 @@ function step(dt, steering) {
   g.time += dt;
   const r = g.round;
 
-  if (g.state === 'menu' || g.state === 'garage') {
+  if (g.state === 'menu') {
     // Der Motor läuft schon warm
     const v = player.car.v, back = v.type.length / 2 + 0.2;
-    if (g.state === 'garage') player.turn(dt);
-    if (g.state === 'menu' && Math.random() < dt * 5) effects.smoke(v.x - Math.sin(v.h) * back + 0.4, 0.45, v.z - Math.cos(v.h) * back, -Math.sin(v.h) * 6, -Math.cos(v.h) * 6);
+    if (Math.random() < dt * 5) effects.smoke(v.x - Math.sin(v.h) * back + 0.4, 0.45, v.z - Math.cos(v.h) * back, -Math.sin(v.h) * 6, -Math.cos(v.h) * 6);
   } else if (g.state === 'over') {
     g.overFor += dt / g.slow;
     if (player.foot) player.walk({ steer: 0, brake: true }, g, dt);
@@ -441,24 +483,26 @@ function step(dt, steering) {
     if (doorAsked) player.door(g);
     player.step(steering || input.read(dt), g, dt);
     const t = player.target;
-    if (player.moving) g.addPoints(SCORE.perSecond * dt);
-    if (!t.foot) g.count('km', (t.speed * dt) / 1000);
+    g.explore(t, dt);
+    if (!t.foot) g.count(player.car.v.type.boat ? 'seekm' : 'km', (t.speed * dt) / 1000);
     r.comboLeft -= dt;
     r.biomes.add(world.biomeAt(t.x, t.z));
     g.best('biome', r.biomes.size);
-    if (!r.warned && !t.foot && player.health < DAMAGE.smokeBelow) {
-      r.warned = true;
-      ui.note('Auto qualmt! Steig um.', '#ff7a2f');
+    if ((lookAt -= dt) < 0) { // zweimal pro Sekunde: Wo bin ich gerade?
+      lookAt = 0.5;
+      g.discover(t);
+      const { k, town } = K.cityAt(t.x, t.z);
+      if (k < 1.05 && town !== place) ui.place(town.name);
+      place = k < 1.3 ? town : null;
     }
-    if (player.foot || player.health > 0.6) r.warned = false;
   }
   doorAsked = false;
 
-  if (g.state !== 'menu' && g.state !== 'garage') {
+  if (g.state !== 'menu') {
     enemies.step(g, dt);
     attacks.step(dt);
   }
-  if (g.state !== 'garage') traffic.step(g, dt);
+  traffic.step(g, dt);
   people.step(g, dt);
   pickups.step(g, dt);
   listCars();
@@ -487,13 +531,20 @@ ui.onResize = (w, h) => {
   if (player.car) draw(1, 0);
 };
 
-let last = 0, rest = 0;
+let last = 0, rest = 0, odd = false;
 function frame(now) {
   requestAnimationFrame(frame);
-  const real = clamp((now - last) / 1000, 0, 0.1);
+  // Hinter Menüseiten steht die Welt still. So reagieren die Knöpfe auch auf langsamen Handys sofort.
+  const page = ui.page, real = clamp((now - last) / 1000, 0, 0.1);
+  if (page === 'garage') {
+    last = now;
+    return studio.render(real);
+  }
+  if (page !== 'fahrt' && page !== 'ende' && page !== 'menu') return void (last = now);
+  if (page === 'menu' && (odd = !odd)) return; // im Startbild reichen 30 Bilder pro Sekunde
+  if (g.state === 'ride' && !testRun) view.watch((now - last) / 1000);
   last = now;
   if (g.state === 'pause') return;
-  if (g.state === 'ride' && !testRun) view.watch(real);
 
   let run = real;
   if (g.stop > 0) {       // winziger Stillstand bei harten Treffern
@@ -516,7 +567,9 @@ function frame(now) {
   sound.update(g);
 }
 
-toMenu();
+newWorld();
+view.reset(true);
+openMenu();
 ui.measure();
 applySettings();
 ui.ready();
@@ -530,7 +583,7 @@ requestAnimationFrame((now) => {
 if (testRun) {
   // Nur für Tests: Runden ohne Bild durchrechnen. bot(g, Zeit) liefert { steer, brake, door }
   window.rowdy = Object.assign(g, {
-    input, ui, garage, saved, startRide, restart, step,
+    input, ui, garage, startRide, restart, step, K,
     simulate(seconds, bot) {
       const n = Math.round(seconds / STEP);
       for (let i = 0; i < n && g.state === 'ride'; i++) {

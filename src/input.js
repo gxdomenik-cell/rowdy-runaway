@@ -17,7 +17,7 @@ export class Input {
       return p.x < p.width / 2 ? LEFT : RIGHT;
     };
     stage.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button, a, label, input, .rollt')) return; // Knöpfe lenken nicht mit
+      if (e.target.closest('button, a, label, input, .rollt, [role=button]')) return; // Knöpfe lenken nicht mit
       e.preventDefault();
       this.touches.set(e.pointerId, side(e));
       this.onTap();
