@@ -8,7 +8,9 @@
 <meta name="theme-color" content="#efad59">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23efad59'/%3E%3Cpath fill='%23fff1cf' d='M9 7h14v5H9z'/%3E%3Cpath fill='%2326324f' d='M8 11h16v6H8z'/%3E%3Cpath fill='%2312bfd1' d='M5 16h22v8H5z'/%3E%3Cpath fill='%232a2433' d='M7 23h5v4H7zm13 0h5v4h-5z'/%3E%3Cpath fill='%23fff7c9' d='M7 18h4v3H7zm14 0h4v3h-4z'/%3E%3C/svg%3E">
+<link rel="icon" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" href="./icons/icon-180.png">
+<link rel="manifest" href="./manifest.webmanifest">
 <link rel="modulepreload" href="./vendor/three.module.js">
 <style>
 @font-face { font-family: Bungee; src: url(./fonts/bungee.woff2) format('woff2'); font-display: swap; }
@@ -197,7 +199,8 @@ body {
 
 #ecke { position: absolute; left: calc(var(--l) + 2.6cqw); top: calc(60cqh + 58px); display: flex; align-items: center; gap: 8px; }
 #ecke div { background: var(--tinte); border-radius: 10px; padding: 9px 13px; }
-#ecke #version { font-size: 13px; padding: 5px 10px; font-weight: 500; }
+#ecke a { background: #2b1836cc; border-radius: 10px; padding: 11px 11px; font-size: 13px; line-height: 1; font-weight: 500; color: var(--creme); text-decoration: none; pointer-events: auto; }
+#version { margin-left: 6px; font-size: 14px; }
 #ecke div:empty { display: none; }
 .hilfe[hidden] { display: none; }
 .hilfe { position: absolute; left: 0; right: 184px; bottom: 0; padding: 0 var(--r) var(--u) var(--l); display: flex; justify-content: space-between; align-items: end; font-size: 15px; }
@@ -254,12 +257,16 @@ body {
 
 /* ---------- Kleine Bildschirme ---------- */
 @container (max-width: 740px) {
-  #leiste { width: 142px; }
+  #leiste { width: 146px; }
+  .tafelknopf { font-size: 14px; padding: 0 11px; gap: 8px; }
   .hilfe { right: 156px; font-size: 13px; }
   .hilfe span { padding: 8px 10px; gap: 6px; white-space: nowrap; }
   .hilfe svg { width: 16px; height: 16px; }
 }
 @container (max-height: 350px) {
+  #ecke { top: calc(60cqh + 46px); font-size: 14px; }
+  #ecke div { padding: 6px 10px; }
+  #ecke a { padding: 8px 9px; }
   #g-text { display: none; }
   #g-tafel { top: calc(var(--o) + 50px); padding: 9px 14px 11px; }
   .wert { min-height: 14px; }
@@ -309,7 +316,7 @@ body {
         <button class="tafelknopf" type="button" data-geh="onMissions"><svg viewBox="0 0 24 24"><path d="M12 1l3.200 7 7.600.700-5.700 5 1.700 7.500L12 17.300 5.200 21.200l1.700-7.500-5.700-5L8.800 8z"/></svg>Missionen<span id="m-zahl" class="zaehler"></span></button>
         <button class="tafelknopf" type="button" data-geh="onSettings"><svg viewBox="0 0 24 24"><path d="M3 5h9v3H3zm15 0h3v3h-3zM3 16h3v3H3zm9 0h9v3h-9zM13 3h4v7h-4zM7 14h4v7H7z"/></svg>Einstellungen</button>
       </nav>
-      <div id="ecke"><div id="rekord"></div><div id="version"></div></div>
+      <div id="ecke"><div id="rekord"></div><a href="./datenschutz.html">Datenschutz</a><a href="./impressum.html">Impressum</a></div>
       <div id="hilfe" class="hilfe">
         <span><svg viewBox="0 0 30 30"><path fill="#ffc933" d="M14 4v7h13v8H14v7L2 15z"/></svg>links lenken</span>
         <span>beide Seiten: bremsen</span>
@@ -346,9 +353,9 @@ body {
     <section id="einstellungen" class="nur">
       <div class="kopf">
         <button class="rund" type="button" data-geh="onBack" aria-label="Zurück"><svg viewBox="0 0 30 30"><path d="M14 3v8h13v8H14v8L2 15z"/></svg></button>
-        <h2 class="schrift">Einstellungen</h2>
+        <h2 class="schrift">Einstellungen</h2><span id="version"></span>
       </div>
-      <div class="schalterfeld"><button class="schalter" type="button" role="switch" data-schalter="music"><span>Musik</span><i></i></button><button class="schalter" type="button" role="switch" data-schalter="sound"><span>Geräusche</span><i></i></button><button class="schalter" type="button" role="switch" data-schalter="shadows"><span>Schatten</span><i></i></button><p>Ruckelt das Spiel? Dann schalte die Schatten aus.</p></div>
+      <div class="schalterfeld"><button class="schalter" type="button" role="switch" data-schalter="music"><span>Musik</span><i></i></button><button class="schalter" type="button" role="switch" data-schalter="sound"><span>Geräusche</span><i></i></button><button class="schalter" type="button" role="switch" data-schalter="shadows"><span>Schatten</span><i></i></button><p>Ruckelt das Spiel? Dann schalte die Schatten aus.</p><p>Ohne Browserleiste spielen: im Menü deines Browsers „Zum Startbildschirm hinzufügen“ wählen.</p></div>
     </section>
 
     <section id="pausenbild" class="nur">

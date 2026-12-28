@@ -1,0 +1,19 @@
+{
+  "name": "Rowdy Runaway",
+  "short_name": "Rowdy",
+  "description": "Rasante 3D-Verfolgungsjagd fürs Handy. Kurze Runden, direkt im Browser.",
+  "lang": "de",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#efad59",
+  "theme_color": "#efad59",
+  "categories": ["games"],
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

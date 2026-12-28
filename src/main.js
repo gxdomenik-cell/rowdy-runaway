@@ -15,6 +15,7 @@ import { blastPush, clamp, drive, hitItems, hitSolids, hitVehicles, settle } fro
 import { rgb } from './models.js';
 import { Ui } from './ui.js';
 import { Garage } from './garage.js';
+import { Update } from './update.js';
 import * as save from './save.js';
 
 const STEP = 1 / 60;
@@ -191,8 +192,10 @@ function openMenu() {
   g.state = 'menu';
   garage.money();
   ui.menu(saved);
+  update?.check();
 }
 
+let update; // erst nach dem Aufbau, siehe unten
 const garage = new Garage(saved, {
   keep,
   sound: (name) => sound.play(name),
@@ -506,6 +509,8 @@ toMenu();
 ui.measure();
 applySettings();
 ui.ready();
+// Zu Hause am Rechner stört der Offline-Speicher beim Entwickeln, mit ?sw lässt er sich trotzdem prüfen
+if (!testRun && (location.protocol === 'https:' || params.has('sw'))) update = new Update(() => g.state === 'menu' && ui.page === 'menu');
 requestAnimationFrame((now) => {
   last = now;
   frame(now);

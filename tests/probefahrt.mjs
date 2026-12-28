@@ -1,7 +1,7 @@
 // Automatische Probefahrt. Aufruf: python3 -m http.server 8000 (im Projektordner), dann
 //   node tests/probefahrt.mjs [Adresse] [Ordner für Bilder]
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 const { chromium } = createRequire('/usr/lib/node_modules/')('playwright');
 
 const url = process.argv[2] || 'http://localhost:8000/';
@@ -25,7 +25,7 @@ async function phone(name, width, height, query) {
   await page.goto(url + query);
   await page.waitForFunction(() => document.getElementById('los').textContent.startsWith('Tippen'));
   // Ohne Schatten läuft das Rechnen ohne Grafikchip viel schneller
-  if (!shots && query) await page.evaluate('rowdy.view.shadows = false; rowdy.ui.measure()');
+  if (!shots && query) await page.evaluate('window.rowdy && (rowdy.view.shadows = false, rowdy.ui.measure())');
   await page.waitForTimeout(300);
   const cdp = await context.newCDPSession(page);
   const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
@@ -281,6 +281,29 @@ async function collecting() {
   check(errors.length === 0, 'Sammeln: keine Fehlermeldungen', errors.join(' | '));
 }
 
+/** App-Paket: Dateiliste vollständig, offline spielbar, neue Version nur im Startbild */
+async function packaged() {
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const sw = read('sw.js'), version = /VERSION = '([^']+)'/, manifest = JSON.parse(read('manifest.webmanifest'));
+  check(sw.match(version)[1] === read('src/config.js').match(version)[1], 'Cache-Version passt zur Spielversion', sw.match(version)[1]);
+  const names = sw.match(/\[('attacks'[^\]]*)\]/)[1].match(/[a-z]+/g), real = readdirSync(new URL('../src', import.meta.url)).map((f) => f.replace('.js', ''));
+  check(names.sort().join() === real.sort().join(), 'alle Spieldateien sind offline dabei', `${real.length} Dateien`);
+  check(manifest.orientation === 'landscape' && manifest.display === 'fullscreen' && manifest.icons.length === 3, 'Manifest: Querformat und Vollbild');
+  const { page, errors, get } = await phone('paket', 667, 325, '?sw');
+  await get('navigator.serviceWorker.ready.then(() => 1)');
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  const context = page.context();
+  await context.setOffline(true);
+  await page.goto(url);
+  check(await page.waitForFunction(() => document.getElementById('los').textContent.startsWith('Tippen'), null, { timeout: 15000 }).then(() => true, () => false), 'das Spiel startet ohne Internet');
+  await page.goto(`${url}datenschutz.html`);
+  check(await get('document.querySelector("h1").textContent') === 'Datenschutz', 'Datenschutzseite geht auch ohne Internet');
+  await page.goto(`${url}impressum.html`);
+  check(await get('document.querySelector("h1").textContent') === 'Impressum', 'Impressum ist erreichbar');
+  await context.setOffline(false);
+  check(errors.length === 0, 'Paket: keine Fehlermeldungen', errors.join(' | '));
+}
+
 // Zum Eingrenzen: node tests/probefahrt.mjs [Adresse] [Bilder] quer,welt
 const only = process.argv[4]?.split(',');
 const run = (name, job) => (only && !only.includes(name) ? null : job().catch((e) => check(false, name, e.message.split('\n')[0])));
@@ -292,6 +315,7 @@ await Promise.all([
   run('fuss', onFoot),
   run('fahren', driving),
   run('sammeln', collecting),
+  run('paket', packaged),
 ]);
 await browser.close();
 console.log(failed ? `\n${failed} Prüfungen fehlgeschlagen` : '\nAlles in Ordnung');

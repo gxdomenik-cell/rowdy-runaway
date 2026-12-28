@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # Kein Bauen, nur die Spieldateien einsammeln
-      - run: mkdir _site && cp -r index.html src vendor fonts _site/
+      - run: mkdir _site && cp -r index.html datenschutz.html impressum.html seiten.css manifest.webmanifest sw.js src vendor fonts icons _site/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

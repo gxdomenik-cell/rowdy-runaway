@@ -32,7 +32,9 @@ Vorbild für das Spielgefühl ist Smashy Road: Wanted 1 und 2. Übernommen wird 
 ```
 index.html
 manifest.webmanifest
-sw.js
+sw.js              Offline-Speicher. VERSION und Dateiliste bei jeder Änderung mitziehen
+datenschutz.html, impressum.html, seiten.css
+icons/             App-Symbole, aus den Modellen des Spiels gerendert
 vendor/three.module.js
 fonts/             Schriften (Bungee, Rubik), liegen im Repository
 tests/probefahrt.mjs  automatische Probefahrt, vor jedem Push laufen lassen
@@ -57,6 +59,7 @@ src/audio.js       Motor, Sirenen, Crashs, Musik
 src/ui.js          Anzeige und Menüs
 src/garage.js      Garage, Figuren, Missionen
 src/save.js        Spielstand, Kaufen, Missionen zählen
+src/update.js      Neue Versionen holen, neu geladen wird nur im Startbild
 src/leaderboard.js Bestenliste
 ```
 
@@ -205,5 +208,5 @@ Motor (Tonhöhe nach Tempo), Sirenen (Lautstärke nach Abstand), Crashs, Explosi
 - [x] Etappe 4: Welt
 - [x] Etappe 5: Sammeln
 - [x] Etappe 6: Ton und Feinschliff
-- [ ] Etappe 7: Veröffentlichen
+- [x] Etappe 7: Veröffentlichen. Die Angaben im Impressum fehlen noch, nur die Nutzerin kann sie nennen
 - [ ] Etappe 8: Bestenliste
