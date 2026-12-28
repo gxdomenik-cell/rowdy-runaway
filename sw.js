@@ -1,13 +1,13 @@
 // Macht das Spiel offline spielbar.
 // VERSION muss bei jeder Veröffentlichung mit src/config.js mitwachsen, sonst sehen Spieler alte Stände.
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const PREFIX = 'rowdy-runaway-'; // andere Seiten derselben Adresse haben eigene Speicher, die bleiben unberührt
 const CACHE = PREFIX + VERSION;
 const FILES = [
   './', './datenschutz.html', './impressum.html', './seiten.css', './manifest.webmanifest',
   './fonts/bungee.woff2', './fonts/rubik.woff2', './vendor/three.module.js',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png',
-  ...['attacks', 'audio', 'biomes', 'config', 'effects', 'enemies', 'garage', 'input', 'main', 'minimap', 'models', 'people', 'physics',
+  ...['attacks', 'audio', 'biomes', 'config', 'effects', 'enemies', 'garage', 'input', 'leaderboard', 'main', 'minimap', 'models', 'people', 'physics',
     'pickups', 'player', 'props', 'save', 'traffic', 'ui', 'update', 'view', 'world'].map((name) => `./src/${name}.js`),
 ];
 

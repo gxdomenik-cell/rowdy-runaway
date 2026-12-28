@@ -17,7 +17,7 @@ export class Input {
       return p.x < p.width / 2 ? LEFT : RIGHT;
     };
     stage.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button, a')) return; // Knöpfe lenken nicht mit
+      if (e.target.closest('button, a, label, input, .rollt')) return; // Knöpfe lenken nicht mit
       e.preventDefault();
       this.touches.set(e.pointerId, side(e));
       this.onTap();
@@ -31,9 +31,9 @@ export class Input {
 
     // iPhone: kein Zoomen, kein Scrollen, kein Kontextmenü
     for (const type of ['gesturestart', 'dblclick', 'contextmenu', 'selectstart']) {
-      document.addEventListener(type, (e) => e.preventDefault());
+      document.addEventListener(type, (e) => e.target.closest?.('input') || e.preventDefault());
     }
-    document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('touchmove', (e) => e.target.closest?.('.rollt') || e.preventDefault(), { passive: false });
 
     addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;

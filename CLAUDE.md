@@ -60,7 +60,8 @@ src/ui.js          Anzeige und Menüs
 src/garage.js      Garage, Figuren, Missionen
 src/save.js        Spielstand, Kaufen, Missionen zählen
 src/update.js      Neue Versionen holen, neu geladen wird nur im Startbild
-src/leaderboard.js Bestenliste
+src/leaderboard.js Bestenliste, ausgeschaltet solange ONLINE in config.js leer ist
+supabase/          Datenbank und Edge Function, Anleitung zum Einschalten in supabase/README.md
 ```
 
 ### Leistung
@@ -209,4 +210,4 @@ Motor (Tonhöhe nach Tempo), Sirenen (Lautstärke nach Abstand), Crashs, Explosi
 - [x] Etappe 5: Sammeln
 - [x] Etappe 6: Ton und Feinschliff
 - [x] Etappe 7: Veröffentlichen. Die Angaben im Impressum fehlen noch, nur die Nutzerin kann sie nennen
-- [ ] Etappe 8: Bestenliste
+- [ ] Etappe 8: Bestenliste. Gebaut und mit nachgestelltem Server getestet, aber ausgeschaltet. Es fehlt die Zustimmung der Nutzerin zum Supabase-Projekt, danach weiter mit `supabase/README.md`

@@ -46,7 +46,7 @@ body {
 
 .schrift { font-family: Bungee, Rubik, system-ui, sans-serif; font-weight: 400; line-height: 1; }
 .nur { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
-#feld[data-zustand=menu] #start, #feld[data-zustand=garage] #garage, #feld[data-zustand=missionen] #missionen, #feld[data-zustand=einstellungen] #einstellungen,
+#feld[data-zustand=menu] #start, #feld[data-zustand=garage] #garage, #feld[data-zustand=missionen] #missionen, #feld[data-zustand=einstellungen] #einstellungen, #feld[data-zustand=bestenliste] #bestenliste,
 #feld[data-zustand=fahrt] #anzeige, #feld[data-zustand=pause] #anzeige,
 #feld[data-zustand=pause] #pausenbild, #feld[data-zustand=ende] #ende { visibility: visible; }
 
@@ -255,6 +255,29 @@ body {
 .schalter[aria-checked=true] i::before { transform: translateX(24px); }
 .schalterreihe .schalter { background: #ffffff1a; }
 
+/* ---------- Bestenliste ---------- */
+#bestenliste { background: #2b183699; }
+#bestenliste .reiter { margin-left: auto; }
+.tafelknopf[hidden], #b-form[hidden] { display: none; }
+#ende .wahl .tafelknopf.hell { background: var(--gelb); color: var(--tinte); }
+#b-tafel { position: absolute; left: var(--l); top: calc(var(--o) + 54px); bottom: var(--u); width: min(270px, 38cqw); background: var(--tinte); border-radius: 18px; padding: min(13px, 3cqh) 15px; overflow: hidden; }
+.runde { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+#b-name::placeholder { color: #2b18368f; }
+#b-punkte { font-size: min(34px, 9.4cqh); line-height: 1.1; color: var(--gelb); font-weight: 400; }
+#b-form { display: grid; gap: min(6px, 1.4cqh); margin-top: min(8px, 1.6cqh); }
+#b-form p { font-size: 13px; font-weight: 500; line-height: 1.25; }
+#b-name { width: 100%; height: clamp(40px, 12cqh, 48px); border: 0; border-radius: 10px; padding: 0 12px; background: var(--creme); color: var(--tinte); font: 700 17px/1 Rubik, sans-serif; user-select: text; -webkit-user-select: text; touch-action: manipulation; pointer-events: auto; }
+#b-form .knopf { min-height: clamp(42px, 12.5cqh, 50px); font-size: 17px; }
+#b-meldung { margin-top: 8px; font-size: 14px; line-height: 1.25; color: var(--gelb); }
+#b-meldung:empty { display: none; }
+#b-liste { position: absolute; left: calc(var(--l) + min(270px, 38cqw) + 10px); right: var(--r); top: calc(var(--o) + 54px); bottom: 0; padding-bottom: var(--u); overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; pointer-events: auto; display: grid; align-content: start; gap: 6px; scrollbar-width: none; }
+#b-liste > p { background: var(--tinte); border-radius: 12px; padding: 14px 16px; }
+.platz { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 46px; padding: 5px 15px 5px 11px; background: var(--tinte); border-radius: 12px; }
+.platz .rang { color: var(--gelb); text-align: right; }
+.wer b { display: block; font-size: 16px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wer small { font-size: 13px; font-weight: 400; color: #fff3d6cc; }
+.platz.ich { background: #4a2360; }
+
 /* ---------- Kleine Bildschirme ---------- */
 @container (max-width: 740px) {
   #leiste { width: 146px; }
@@ -314,6 +337,7 @@ body {
         <div class="geldstand"><i class="muenze"></i><span class="konto">0</span></div>
         <button class="tafelknopf" type="button" data-geh="onGarage"><svg viewBox="0 0 24 24"><path d="M5 4h12l3 7h2v8h-3a3 3 0 0 1-6 0h-2a3 3 0 0 1-6 0H2v-8h1zm2 2.500L5.700 11H11V6.500zM13 6.500V11h4.600l-1.900-4.500z"/></svg>Garage</button>
         <button class="tafelknopf" type="button" data-geh="onMissions"><svg viewBox="0 0 24 24"><path d="M12 1l3.200 7 7.600.700-5.700 5 1.700 7.500L12 17.300 5.200 21.200l1.700-7.500-5.700-5L8.800 8z"/></svg>Missionen<span id="m-zahl" class="zaehler"></span></button>
+        <button class="tafelknopf" type="button" data-geh="onBoard" hidden><svg viewBox="0 0 24 24"><path d="M9 3h6v18H9zM2 10h6v11H2zm14 4h6v7h-6z"/></svg>Bestenliste</button>
         <button class="tafelknopf" type="button" data-geh="onSettings"><svg viewBox="0 0 24 24"><path d="M3 5h9v3H3zm15 0h3v3h-3zM3 16h3v3H3zm9 0h9v3h-9zM13 3h4v7h-4zM7 14h4v7H7z"/></svg>Einstellungen</button>
       </nav>
       <div id="ecke"><div id="rekord"></div><a href="./datenschutz.html">Datenschutz</a><a href="./impressum.html">Impressum</a></div>
@@ -350,6 +374,24 @@ body {
       <div id="missionen-liste"></div>
     </section>
 
+    <section id="bestenliste" class="nur">
+      <div class="kopf">
+        <button class="rund" type="button" data-geh="onBack" aria-label="Zurück"><svg viewBox="0 0 30 30"><path d="M14 3v8h13v8H14v8L2 15z"/></svg></button>
+        <h2 class="schrift">Bestenliste</h2>
+        <div class="reiter"><button type="button" data-zeit="heute">Heute</button><button type="button" data-zeit="alle">Insgesamt</button></div>
+      </div>
+      <div id="b-tafel">
+        <div class="runde"><span id="b-titel"></span><b id="b-punkte" class="schrift"></b></div>
+        <form id="b-form">
+          <input id="b-name" type="text" aria-label="Spitzname" placeholder="Spitzname" minlength="3" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+          <p>Bitte keinen echten Namen verwenden.</p>
+          <button class="knopf" type="submit">Eintragen</button>
+        </form>
+        <p id="b-meldung" role="status"></p>
+      </div>
+      <div id="b-liste" class="rollt"></div>
+    </section>
+
     <section id="einstellungen" class="nur">
       <div class="kopf">
         <button class="rund" type="button" data-geh="onBack" aria-label="Zurück"><svg viewBox="0 0 30 30"><path d="M14 3v8h13v8H14v8L2 15z"/></svg></button>
@@ -378,6 +420,7 @@ body {
         <div class="wahl">
           <button class="tafelknopf" type="button" data-geh="onBack">Startbild</button>
           <button class="tafelknopf" type="button" data-geh="onGarage">Garage</button>
+          <button class="tafelknopf hell" type="button" data-geh="onBoard" hidden>Eintragen</button>
           <span class="nochmal">Tippen für neue Runde</span>
         </div>
       </div>

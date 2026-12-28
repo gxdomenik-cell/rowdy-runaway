@@ -1,6 +1,6 @@
 // Alle Zahlen zum Einstellen. Längen in Metern, Zeiten in Sekunden, Tempo in Metern pro Sekunde.
 
-export const VERSION = '0.7.0';
+export const VERSION = '0.8.0';
 
 export const WORLD = {
   tile: 64,            // Kantenlänge einer Kachel
@@ -268,3 +268,7 @@ export const QUALITY = {
   slowFrame: 0.0215,   // im Schnitt langsamer als etwa 46 Bilder pro Sekunde
   frames: 100,
 };
+
+// Online-Bestenliste: Adresse des Supabase-Projekts und sein öffentlicher Schlüssel (sb_publishable_…).
+// Leer heißt ausgeschaltet, dann ist die Bestenliste nirgends zu sehen. Niemals den geheimen Schlüssel eintragen!
+export const ONLINE = { url: '', key: '' };

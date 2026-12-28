@@ -16,6 +16,7 @@ import { rgb } from './models.js';
 import { Ui } from './ui.js';
 import { Garage } from './garage.js';
 import { Update } from './update.js';
+import { Board, enabled } from './leaderboard.js';
 import * as save from './save.js';
 
 const STEP = 1 / 60;
@@ -239,6 +240,7 @@ function endRide(reason) {
   saved.money += money;
   if (record) saved.best = points;
   keep();
+  board.round(testRun ? null : { punkte: points, stufe: g.level + 1, fahrzeug: saved.car, sekunden: Math.round(player.time * 10) / 10 });
   if (reason === 'schrott') {
     player.explode(g);
     g.slow = 0.35;
@@ -294,6 +296,15 @@ ui.onMissions = () => {
   ui.show('missionen');
   garage.missions();
 };
+// Die Bestenliste ist nur zu sehen, wenn in config.js eine Adresse steht
+const board = new Board(saved, keep);
+for (const b of document.querySelectorAll('[data-geh=onBoard]')) b.hidden = !enabled();
+ui.onBoard = () => {
+  if (g.state === 'over') toMenu();
+  ui.show('bestenliste');
+  board.open();
+};
+board.onClosed = () => ui.measure();
 ui.onPause = pause;
 ui.onResume = resume;
 ui.onRestart = () => {

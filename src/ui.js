@@ -18,7 +18,7 @@ export class Ui {
     this.shown = {};
     this.floats = [];
     this.project = () => ({ x: 0, y: 0 });
-    this.onPause = this.onResume = this.onRestart = this.onResize = this.onDoor = this.onBack = this.onGarage = this.onMissions = this.onSettings = this.onSwitch = () => {};
+    this.onPause = this.onResume = this.onRestart = this.onResize = this.onDoor = this.onBack = this.onGarage = this.onMissions = this.onSettings = this.onSwitch = this.onBoard = () => {};
     $('pause').addEventListener('click', () => this.onPause());
     $('weiter').addEventListener('click', () => this.onResume());
     $('neu').addEventListener('click', () => {
@@ -38,7 +38,7 @@ export class Ui {
 
   measure() {
     const w = this.frame.clientWidth, h = this.frame.clientHeight;
-    if (!w || !h) return;
+    if (!w || !h || document.activeElement?.matches('input')) return; // die Bildschirmtastatur soll nichts umwerfen
     this.turned = h > w;
     this.screenWidth = w;
     this.width = this.turned ? h : w;

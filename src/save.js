@@ -8,7 +8,7 @@ export const fresh = () => ({
   cars: ['knubbel'], car: 'knubbel', paint: {}, upgrades: {},
   figures: ['kalle'], figure: 'kalle',
   stats: {}, claimed: [],       // Missionen: Zählerstände und bereits abgeholte Belohnungen
-  settings: { music: true, sound: true, shadows: true }, name: '',
+  settings: { music: true, sound: true, shadows: true }, name: '', // name: Spitzname für die Bestenliste
 });
 
 // Bei einer neuen Version hier einen Schritt ergänzen

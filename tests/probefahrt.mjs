@@ -15,13 +15,14 @@ const check = (ok, text, extra = '') => {
 
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
-async function phone(name, width, height, query) {
+async function phone(name, width, height, query, prepare) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, locale: 'de-DE' });
   const page = await context.newPage();
   const errors = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
+  await prepare?.(page);
   await page.goto(url + query);
   await page.waitForFunction(() => document.getElementById('los').textContent.startsWith('Tippen'));
   // Ohne Schatten läuft das Rechnen ohne Grafikchip viel schneller
@@ -304,6 +305,84 @@ async function packaged() {
   check(errors.length === 0, 'Paket: keine Fehlermeldungen', errors.join(' | '));
 }
 
+/** Bestenliste: Prüfungen der Edge Function und die Anzeige im Spiel, mit nachgestelltem Server */
+async function board() {
+  const { CARS, LEVELS, pruefe, Bremse } = await import('../supabase/functions/eintragen/pruefen.js');
+  const config = await import('../src/config.js');
+  check(CARS.slice().sort().join() === Object.keys(config.VEHICLES).filter((k) => config.VEHICLES[k].group !== 'polizei').sort().join() && LEVELS.join() === config.LEVELS.map((l) => l.from).join(), 'Server kennt dieselben Fahrzeuge und Stufen');
+  check(!config.ONLINE.key || config.ONLINE.key.startsWith('sb_publishable_'), 'im Code steht kein geheimer Schlüssel');
+  const good = { name: 'Turbo Oma', punkte: 812, stufe: 6, fahrzeug: 'knubbel', sekunden: 95 };
+  const bad = [{ name: 'ab' }, { name: 'viel zu langer Name' }, { name: '<b>x</b>' }, { name: 'mail@web.de' }, { name: '12345' }, { name: 'H1tler' }, { name: 'Hurensohn' }, { name: 'A r s c h' }, { name: 7 }, { punkte: 5000 }, { punkte: 812.5 }, { punkte: -3 }, { stufe: 9 }, { sekunden: 0 }, { sekunden: 1e9 }, { sekunden: NaN }, { fahrzeug: 'panzer' }];
+  const passed = bad.filter((b) => pruefe({ ...good, ...b }).eintrag);
+  check(!passed.length && !pruefe(null).eintrag, 'falsche Einträge werden abgelehnt', JSON.stringify(passed));
+  const names = ['Marschall', 'Barsch Bernd', 'Knubbel-Kid', 'Dino 2010', 'Größter Fan', 'Rasse Hase', 'Sachsen'].filter((name) => !pruefe({ ...good, name }).eintrag);
+  check(!names.length && Object.keys(pruefe({ ...good, name: '  Turbo   Oma ', geheim: 1 }).eintrag).join() === 'name,punkte,stufe,fahrzeug', 'harmlose Namen gehen durch, gespeichert wird nur das Nötige', names.join());
+  const brake = new Bremse(2, 1000);
+  check(brake.darf('a', 0) && brake.darf('a', 1) && !brake.darf('a', 2) && brake.darf('b', 2) && brake.darf('a', 1500), 'Bremse gegen Massen-Einträge');
+
+  // Die echte Funktion laufen lassen, nur Datenbank und Laufzeit sind nachgestellt
+  const rows = [{ name: '<img src=x onerror=alert(1)>', punkte: 2400, stufe: 10, fahrzeug: 'stampfer' }];
+  let serve, calls = [];
+  const env = { SUPABASE_URL: 'https://datenbank.test', SUPABASE_SECRET_KEYS: '{"default":"sb_secret_test"}' };
+  globalThis.Deno = { serve: (f) => (serve = f), env: { get: (k) => env[k] } };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (to, o) => {
+    if (!String(to).startsWith(env.SUPABASE_URL)) return realFetch(to, o);
+    const b = JSON.parse(o.body);
+    calls.push(o.headers);
+    rows.push({ name: b.p_name, punkte: b.p_punkte, stufe: b.p_stufe, fahrzeug: b.p_fahrzeug });
+    return Response.json('ok');
+  };
+  await import('../supabase/functions/eintragen/index.ts');
+  let online = true;
+  const prepare = async (page) => {
+    await page.route('**/src/config.js', async (r) => r.fulfill({ contentType: 'text/javascript', body: (await (await r.fetch()).text()).replace(/ONLINE = \{[^}]*\}/, "ONLINE = { url: 'https://liste.test', key: 'sb_publishable_test' }") }));
+    await page.route('**/src/main.js', async (r) => r.fulfill({ contentType: 'text/javascript', body: (await (await r.fetch()).text()).replace('if (testRun) {', 'if (true) {') }));
+    await page.route('https://liste.test/**', async (r) => {
+      if (!online) return r.abort();
+      const q = r.request(), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+      if (q.url().includes('/rest/')) return r.fulfill({ json: rows.slice().sort((a, b) => b.punkte - a.punkte), headers: cors });
+      const a = await serve(new Request(q.url(), { method: q.method(), headers: { origin: 'http://localhost:8000' }, body: q.postData() ?? undefined }));
+      return r.fulfill({ status: a.status, headers: Object.fromEntries(a.headers), body: await a.text() });
+    });
+  };
+  const { page, errors, get, shot } = await phone('liste', 667, 325, '', prepare);
+  const says = (text) => page.waitForFunction((t) => document.getElementById('b-meldung').textContent.includes(t), text, { timeout: 5000 }).then(() => true, () => false);
+  await get('rowdy.startRide()');
+  await get('rowdy.simulate(9, () => ({ steer: 0 })); rowdy.player.car.v.hp = rowdy.player.hearts = 0; rowdy.simulate(1)');
+  check(await get('rowdy.state') === 'over' && await get("!document.querySelector('#ende [data-geh=onBoard]').hidden"), 'nach der Runde gibt es den Knopf zum Eintragen');
+  if (shots) await page.waitForTimeout(1500);
+  await shot('ende');
+  await get("document.querySelector('#ende [data-geh=onBoard]').click()");
+  await page.waitForSelector('.platz');
+  check(await get("document.querySelector('.platz b').textContent") === rows[0].name && await get("document.querySelectorAll('#b-liste img').length") === 0, 'fremde Namen erscheinen nur als Text');
+  await page.fill('#b-name', 'Hurensohn');
+  await page.press('#b-name', 'Enter');
+  check(await says('anderen Spitznamen') && await get("(() => { const t = document.getElementById('b-tafel'); return t.scrollHeight <= t.clientHeight; })()"), 'Schimpfwort wird mit einem Hinweis abgelehnt, der ganz zu lesen ist');
+  await shot('formular');
+  await page.fill('#b-name', 'Turbo Oma');
+  await page.press('#b-name', 'Enter');
+  check(await says('Eingetragen') && rows.length === 2 && await page.waitForSelector('.platz.ich', { timeout: 5000 }).then(() => true, () => false), 'eintragen klappt und der eigene Platz ist hervorgehoben');
+  check(calls[0].apikey === 'sb_secret_test' && !calls[0].Authorization, 'der geheime Schlüssel bleibt auf dem Server');
+  await shot('liste');
+  check(await get("document.getElementById('b-form').hidden") && await get("JSON.parse(localStorage.getItem('rowdy-runaway-save')).name") === 'Turbo Oma', 'jede Runde zählt nur einmal, der Spitzname wird gemerkt');
+  check(errors.filter((e) => !e.includes('422')).length === 0, 'Bestenliste: keine Fehlermeldungen', errors.join(' | '));
+  online = false;
+  await get("document.querySelector('[data-zeit=alle]').click()");
+  check(await page.waitForFunction(() => document.getElementById('b-liste').textContent.includes('nicht erreichbar'), null, { timeout: 5000 }).then(() => true, () => false), 'ohne Verbindung läuft das Spiel weiter');
+  await get("document.querySelector('#bestenliste [data-geh=onBack]').click()");
+  await get('rowdy.startRide()');
+  check(await get('rowdy.state') === 'ride', 'danach kann man sofort weiterfahren');
+
+  const trial = await phone('liste-test', 667, 325, '?seed=4', prepare);
+  await trial.get('rowdy.startRide(); rowdy.simulate(8, () => ({ steer: 0 })); rowdy.player.car.v.hp = rowdy.player.hearts = 0; rowdy.simulate(1)');
+  check(await trial.get('rowdy.state') === 'over' && await trial.get("document.querySelector('#ende [data-geh=onBoard]').hidden"), 'Testrunden kommen nie in die Bestenliste');
+  if (!config.ONLINE.url) {
+    const plain = await phone('ohne-liste', 667, 325, '');
+    check(await plain.get("[...document.querySelectorAll('[data-geh=onBoard]')].every((b) => b.hidden)"), 'ohne Adresse ist die Bestenliste nirgends zu sehen');
+  }
+}
+
 // Zum Eingrenzen: node tests/probefahrt.mjs [Adresse] [Bilder] quer,welt
 const only = process.argv[4]?.split(',');
 const run = (name, job) => (only && !only.includes(name) ? null : job().catch((e) => check(false, name, e.message.split('\n')[0])));
@@ -316,6 +395,7 @@ await Promise.all([
   run('fahren', driving),
   run('sammeln', collecting),
   run('paket', packaged),
+  run('liste', board),
 ]);
 await browser.close();
 console.log(failed ? `\n${failed} Prüfungen fehlgeschlagen` : '\nAlles in Ordnung');
