@@ -53,6 +53,7 @@ src/models.js      Klötzchen-Modelle für Fahrzeuge, Hubschrauber, Ufos und Fig
 src/physics.js     Fahrverhalten, Zusammenstöße, Sprünge
 src/player.js      Auto, zu Fuß, Ein- und Aussteigen, Schwimmen
 src/weg.js         Wege zu Fuß um Hindernisse herum und die gestrichelte Linie
+src/fahrhirn.js    Vorausdenken beim Lenken: So fahren die Verfolger um Hindernisse
 src/enemies.js     Verfolger und ihr Verhalten, Straßensperren
 src/attacks.js     Rot markierte Einschläge
 src/people.js      Polizisten und Passanten zu Fuß
@@ -136,18 +137,20 @@ Eine feste, große Insel mit Meer und kleinen Inseln, für alle Runden gleich. N
 | 5 | 3600 | Panzer, schnellere Angriffe |
 | 6 | 5200 | Ufos mit Fangstrahl, mehr von allem |
 
-- Verfolger teilen sich auf: hetzen, abfangen, von der Seite kommen. Sie kennen das Straßennetz, sind etwas schneller als der Spieler und werden mit jedem Stern schlauer. In engen Kurven und bei Gegenverkehr wird man sie los.
+- Verfolger sind immer schneller als der Spieler, egal welches Auto er fährt, auch mit Turbo. Jeder spielt mehrere Lenkwege eine Sekunde voraus (`src/fahrhirn.js`), bremst vor Häusern und fährt um Autos herum. Sie teilen sich auf: von hinten rammen, von der Seite abdrängen, vorbeiziehen und ausbremsen. Mit jedem Stern kesseln sie öfter ein. Los wird man sie in engen Kurven, bei Gegenverkehr und im Wasser.
+- Der Anfang ist gnädig: Bei einem Stern sind es höchstens drei Streifen, und Rammstöße tun weniger als halb so weh (`weh` in config.js).
 - Sie fahren auf die vorausberechnete Position des Spielers, weichen Hindernissen meist aus und setzen zurück, wenn sie feststecken. Sie lenken etwas schlechter als der Spieler, damit enge Kurven sie abschütteln.
 - Verfolger erscheinen außerhalb des Bildes, nie direkt vor dem Spieler.
 - Angriffe aus der Luft und von Panzern werden mindestens 1,2 Sekunden vorher am Boden rot markiert.
 
 **Ende der Runde:**
 
-- **Geschnappt:** Das Auto steht oder ist eingekesselt und Polizisten sind nah, oder ein Polizist erreicht den Spieler zu Fuß. Ein Balken füllt sich, Losfahren leert ihn. Nie ohne Vorwarnung.
+- **Geschnappt:** nur wenn einen Polizisten zu Fuß festhalten, bis der Balken voll ist. Schnelles Tippen links und rechts reißt einen los, jedes Mal braucht es einen Tipp mehr. Eine Streife, die nur daneben steht, beendet die Runde nie.
+- **Rausgezogen (noch kein Ende):** Sobald das Auto langsam ist oder steht, steigen Polizisten aus, rennen zur Tür und ziehen. Ist der Balken voll, steht man auf der Straße, die Polizisten liegen kurz am Boden, und man kann weglaufen. Losfahren schüttelt sie ab.
 - **Schrott:** Das Auto hat keinen Zustand mehr. Ab 35 % qualmt es, dann lohnt sich das Umsteigen.
 - **Ausgeknockt:** zu Fuß keine Herzen mehr.
 
-**Zu Fuß:** Aussteigen geht jederzeit. Einsteigen geht in jedes langsame oder stehende Fahrzeug, auch in Einsatzfahrzeuge, Boote und den normalen Verkehr. Die Fahrer rennen weg. Polizisten steigen ebenfalls aus. Im Wasser können sie nicht folgen, nach etwa 8 Sekunden kommen dort aber Angriffe. Der Spieler wird nie durch einen Fehler der Gegner aus dem Auto geworfen.
+**Zu Fuß:** Aussteigen geht jederzeit. Einsteigen geht in jedes langsame oder stehende Fahrzeug, auch in Einsatzfahrzeuge, Boote und den normalen Verkehr. Die Fahrer rennen weg. Polizisten steigen ebenfalls aus. Im Wasser können sie nicht folgen, nach etwa 8 Sekunden kommen dort aber Angriffe.
 
 **Gewalt:** comichaft und kinderfreundlich. Kein Blut. Menschen springen zur Seite oder sind kurz benommen.
 
@@ -221,4 +224,5 @@ Motor (Tonhöhe nach Tempo), Sirenen (Lautstärke nach Abstand), Crashs, Explosi
 - [x] Etappe 6: Ton und Feinschliff
 - [x] Etappe 7: Veröffentlichen. Die Angaben im Impressum fehlen noch, nur die Nutzerin kann sie nennen
 - [x] Umbau in Version 0.9.0 nach Rückmeldung der Nutzerin: feste große Karte, Boote, 6 Sterne, schlauere Polizei, lockere Lenkung, neue Figur, schlankes Menü. Rückmeldung vom Handy steht noch aus
+- [x] Version 0.9.1 nach Rückmeldung der Nutzerin: leichterer Anfang, Polizei immer schneller und mit Vorausdenken, Polizisten ziehen einen aus dem Auto statt dass man sofort verliert
 - [ ] Etappe 8: Bestenliste. Gebaut und mit nachgestelltem Server getestet, aber ausgeschaltet. Es fehlt die Zustimmung der Nutzerin zum Supabase-Projekt, danach weiter mit `supabase/README.md`

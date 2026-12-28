@@ -5,7 +5,7 @@ import { Minimap, bigMap } from './minimap.js';
 const $ = (id) => document.getElementById(id);
 const REASON = {
   schrott: ['Schrott!', 'Dein Fahrzeug hat aufgegeben.'],
-  geschnappt: ['Geschnappt!', 'Sie haben dich eingekesselt.'],
+  geschnappt: ['Geschnappt!', 'Die Polizei hat dich festgehalten.'],
   ausgeknockt: ['Ausgeknockt!', 'Das war ein Herz zu viel.'],
 };
 const STAR = 'M12 1.500l3.250 6.900 7.500.950-5.500 5.200 1.400 7.450L12 18.350 5.350 22l1.400-7.450-5.500-5.200 7.500-.950z';
@@ -232,7 +232,7 @@ export class Ui {
       $('schnapp').classList.toggle('an', v > 0);
       $('schnapp-balken').style.transform = `scaleX(${v / 100})`;
     });
-    this.set('bustText', player.foot ? 'Lauf weg!' : 'Fahr weiter!', (v) => ($('schnapp-text').textContent = v));
+    this.set('bustText', player.foot ? 'Schnell tippen!' : 'Fahr weg!', (v) => ($('schnapp-text').textContent = v));
 
     for (let i = this.floats.length - 1; i >= 0; i--) {
       const f = this.floats[i];

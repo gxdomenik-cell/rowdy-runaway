@@ -522,7 +522,7 @@ const HATS = {
 
 // Jede Haltung ist ein fertiges Modell. Beim Laufen wird wie im Daumenkino zwischen 16 Bildern gewechselt,
 // das kostet pro Figur nur einen einzigen Zeichenbefehl.
-const FRAMES = { lauf: 16, geh: 12, schwimm: 10, steh: 1, benommen: 1 };
+const FRAMES = { lauf: 16, geh: 12, schwimm: 10, steh: 1, benommen: 1, zieh: 6 };
 const M = new THREE.Matrix4(), J = new THREE.Matrix4(), E = new THREE.Euler(), V = new THREE.Vector3();
 
 /** Gelenk: hängt an parent, sitzt bei x/y/z und ist um rx (vor/zurück), ry und rz gedreht */
@@ -538,9 +538,9 @@ function posed(b, m, draw) {
   }
 }
 function drawFigure(b, look, mode, n) {
-  const p = (n / FRAMES[mode]) * Math.PI * 2, run = mode === 'lauf', walk = mode === 'geh', swim = mode === 'schwimm', out = mode === 'benommen';
+  const p = (n / FRAMES[mode]) * Math.PI * 2, run = mode === 'lauf', walk = mode === 'geh', swim = mode === 'schwimm', out = mode === 'benommen', pull = mode === 'zieh';
   const power = run ? 1 : walk ? 0.5 : 0, shoe = look.shoes || '#fdf6e6', hands = look.gloves || look.skin, dark = tint(look.legs, -0.25);
-  const lean = run ? 0.26 : walk ? 0.05 : swim ? 1.25 : 0, twist = Math.sin(p) * 0.22 * power;
+  const lean = run ? 0.26 : walk ? 0.05 : swim ? 1.25 : pull ? -0.22 + Math.sin(p) * 0.2 : 0, twist = pull ? Math.cos(p) * 0.12 : Math.sin(p) * 0.22 * power;
   const hipY = 0.76 + (run ? 0.03 + Math.abs(Math.sin(p)) * 0.13 : walk ? Math.abs(Math.sin(p)) * 0.03 : swim ? -0.35 + Math.sin(p) * 0.04 : 0);
   const hip = joint(M.identity(), 0, hipY, 0, lean * 0.35, twist * 0.7), chest = joint(hip, 0, 0.1, 0, lean * 0.65, -twist * 1.7);
   posed(b, hip, () => b.add(0, -0.1, 0, 0.5, 0.26, 0.34, look.legs).add(0, 0.08, 0, 0.52, 0.08, 0.36, dark).add(0, 0.09, 0.18, 0.12, 0.07, 0.02, '#ffc933'));
@@ -561,16 +561,16 @@ function drawFigure(b, look, mode, n) {
   for (const s of [-1, 1]) {
     const q = s < 0 ? p : p + Math.PI, fwd = Math.cos(q); // fwd > 0: Bein schwingt gerade nach vorn
     // Bein: beim Vorschwingen stark angewinkelt, beim Abdrücken gestreckt
-    const thigh = run ? 0.3 + Math.sin(q) * 0.98 : walk ? 0.06 + Math.sin(q) * 0.5 : swim ? -0.1 + Math.sin(q * 2) * 0.35 : 0;
-    const knee = run ? 0.3 + Math.max(0, Math.cos(q + 0.55)) * 1.5 : walk ? 0.08 + Math.max(0, fwd) * 0.6 : swim ? 0.35 - Math.cos(q * 2) * 0.25 : 0;
+    const thigh = run ? 0.3 + Math.sin(q) * 0.98 : walk ? 0.06 + Math.sin(q) * 0.5 : swim ? -0.1 + Math.sin(q * 2) * 0.35 : pull ? s * 0.45 : 0;
+    const knee = run ? 0.3 + Math.max(0, Math.cos(q + 0.55)) * 1.5 : walk ? 0.08 + Math.max(0, fwd) * 0.6 : swim ? 0.35 - Math.cos(q * 2) * 0.25 : pull ? 0.35 : 0;
     const upper = joint(hip, s * 0.14, -0.04, 0, -thigh, 0, out ? s * 0.4 : 0), lower = joint(upper, 0, -0.34, 0, knee);
     posed(b, upper, () => b.add(0, -0.36, 0, 0.23, 0.4, 0.26, look.legs));
     posed(b, lower, () => b.add(0, -0.24, 0, 0.2, 0.28, 0.22, look.bare ? look.skin : dark));
     const foot = joint(lower, 0, -0.27, 0, run ? clamped(knee * 0.35 - thigh * 0.2) : swim ? 0.9 : 0);
     posed(b, foot, () => b.add(0, -0.11, 0.06, 0.23, 0.15, 0.4, shoe).add(0, -0.13, 0.06, 0.245, 0.05, 0.42, '#2a2433').add(0, -0.02, 0.0, 0.235, 0.05, 0.14, tint(shoe, -0.3)));
     // Arm: schwingt gegen das Bein, der Ellbogen bleibt angewinkelt
-    const arm = run ? -0.1 - Math.sin(q) * 1.15 : walk ? -Math.sin(q) * 0.5 : swim ? 2.6 - ((Math.sin(q) + 1) / 2) * 2.4 : 0.05;
-    const elbow = run ? 1.45 - Math.sin(q) * 0.35 : walk ? 0.3 : swim ? 0.3 : 0.15;
+    const arm = run ? -0.1 - Math.sin(q) * 1.15 : walk ? -Math.sin(q) * 0.5 : swim ? 2.6 - ((Math.sin(q) + 1) / 2) * 2.4 : pull ? 1.5 + Math.sin(p) * 0.15 : 0.05;
+    const elbow = run ? 1.45 - Math.sin(q) * 0.35 : walk ? 0.3 : swim ? 0.3 : pull ? 0.35 + Math.sin(p) * 0.35 : 0.15;
     const shoulder = joint(chest, s * 0.37, 0.47, 0, -arm, 0, s * (out ? 1.25 : run ? 0.16 : 0.09)), fore = joint(shoulder, 0, -0.26, 0, -elbow, 0, run ? -s * 0.35 : 0);
     posed(b, shoulder, () => b.add(0, -0.28, 0, 0.18, 0.36, 0.2, tint(look.top, -0.06)));
     posed(b, fore, () => b.add(0, -0.2, 0, 0.15, 0.22, 0.16, look.sleeve || look.skin).add(0, -0.33, 0, 0.18, 0.16, 0.19, hands));
@@ -587,12 +587,12 @@ export function makeFigure(look, scale = 1.4) {
   let clock = Math.random(), last = 0;
   return {
     root, body,
-    /** mode: 'lauf', 'steh', 'schwimm', 'benommen'. t: Uhr, pace: Tempo in Metern pro Sekunde */
+    /** mode: 'lauf', 'steh', 'schwimm', 'zieh', 'benommen'. t: Uhr, pace: Tempo in Metern pro Sekunde */
     pose(mode, t, pace = 0) {
       const dt = Math.max(0, Math.min(0.1, t - last)), lying = mode === 'benommen';
       last = t;
       if (mode === 'lauf' && pace < 4) mode = 'geh';
-      clock = (clock + dt * (mode === 'lauf' ? pace / (2.5 * scale) : mode === 'geh' ? pace / (1.25 * scale) : 1.1)) % 1; // eine Runde sind zwei Schritte
+      clock = (clock + dt * (mode === 'lauf' ? pace / (2.5 * scale) : mode === 'geh' ? pace / (1.25 * scale) : mode === 'zieh' ? 2.6 : 1.1)) % 1; // eine Runde sind zwei Schritte
       body.geometry = frame(mode, Math.floor(clock * FRAMES[mode]) % FRAMES[mode]);
       body.rotation.x = lying ? -Math.PI / 2 : 0;
       body.position.y = lying ? 0.25 : mode === 'schwimm' ? -0.62 + Math.sin(t * 3) * 0.05 : 0;

@@ -1,5 +1,5 @@
 // Menschen zu Fuß: Polizisten und Passanten. Comichaft: Wer getroffen wird, ist nur kurz benommen.
-import { FOOT, OFFICER } from './config.js';
+import { BUST, FOOT, OFFICER } from './config.js';
 import { angleDiff, boxDistance, carDistance, clamp } from './physics.js';
 import { makeFigure } from './models.js';
 import * as K from './karte.js';
@@ -67,6 +67,11 @@ export class People {
     return this.list.filter((p) => p.role === 'polizist');
   }
 
+  /** Polizisten, die dem Spieler gerade wirklich nachkommen. Wer irgendwo festhängt, zählt nicht. */
+  get busy() {
+    return this.list.reduce((n, p) => n + (p.role === 'polizist' && !p.gone && !p.lost), 0);
+  }
+
   add(role, x, z, h, more = {}) {
     const look = role === 'polizist' ? OFFICER : pick(CROWD);
     const p = { role, x, z, h, vx: 0, vz: 0, y: 0, vy: 0, dazed: 0, px: x, pz: z, py: 0, clock: rnd(0, 9), think: 0, pace: 0, model: makeFigure(look), ...more };
@@ -115,7 +120,7 @@ export class People {
       p.px = p.x; p.pz = p.z; p.py = p.y;
       p.clock += dt;
       const d = Math.hypot(t.x - p.x, t.z - p.z);
-      if (d > 95 || (p.gone && !g.onScreen(p.x, p.z))) {
+      if (d > 95 || ((p.gone || p.lost) && !g.onScreen(p.x, p.z))) {
         this.remove(p);
         continue;
       }
@@ -127,7 +132,7 @@ export class People {
       if (p.role === 'polizist') this.chase(p, g, d, dt);
       else this.wander(p, g, dt);
       const water = g.world.surface(p.x + Math.sin(p.h) * 0.8, p.z + Math.cos(p.h) * 0.8) === 'wasser';
-      const pace = water ? 0 : p.pace; // ins Wasser geht hier niemand
+      const pace = water && !(p.role === 'polizist' && !t.foot && d < 8) ? 0 : p.pace; // ins Wasser geht hier niemand, nur ein gestrandetes Boot erreichen sie
       p.vx = Math.sin(p.h) * pace;
       p.vz = Math.cos(p.h) * pace;
       p.x += p.vx * dt;
@@ -140,13 +145,24 @@ export class People {
   }
 
   chase(p, g, d, dt) {
-    const t = g.player.target;
+    const t = g.player.target, held = g.player.v;
     let tx = t.x + t.vx * 0.2, tz = t.z + t.vz * 0.2;
     p.pace = FOOT.copSpeed;
+    p.pull = false;
     if (g.state === 'over' || (t.water && d < 7)) p.pace = 0;
-    else if (!t.foot && t.speed > 4) {
+    else if (t.foot) {
+      if (g.player.held && d < BUST.grab + 0.8) p.pull = true;
+    } else if (t.speed <= BUST.speed + 1 && d < 30) {
+      // Das Auto steht: zur nächsten Tür rennen und den Spieler herausziehen
+      const lx = Math.cos(held.h), lz = -Math.sin(held.h), side = (p.x - held.x) * lx + (p.z - held.z) * lz < 0 ? -1 : 1;
+      tx = held.x + lx * side * (held.r + 0.4) + held.vx * 0.2;
+      tz = held.z + lz * side * (held.r + 0.4) + held.vz * 0.2;
+      p.pace = FOOT.copSprint;
+      p.pull = !g.player.safe && carDistance(held, p.x, p.z).d < BUST.reach;
+    } else {
       // Der Spieler fährt wieder: zurück zum Dienstwagen, sonst aufgeben
       const c = p.car;
+      p.pace = FOOT.copSprint;
       if (c && !c.v.wreck && c.empty && Math.hypot(c.v.x - p.x, c.v.z - p.z) < 45) {
         tx = c.v.x;
         tz = c.v.z;
@@ -157,14 +173,22 @@ export class People {
         }
       } else p.gone = true;
     }
+    // Kommt er seit zwei Sekunden nicht näher, hängt er fest
+    if ((p.check = (p.check || 0) - dt) < 0) {
+      p.lost = p.last !== undefined && d > 4 && d > p.last - 1 && (t.foot || t.speed < BUST.speed);
+      p.last = d;
+      p.check = 2;
+    }
+    if (p.pull) p.pace = 0;
     if (g.player.jammed) p.pace *= 0.3;
     // Hinter Häusern auf demselben Weg folgen, den die Figur nehmen würde
-    if (d > 6 && t.foot && (p.look = (p.look || 0) - dt) < 0) {
+    const seek = d > 6 && (t.foot || t.speed <= BUST.speed);
+    if (seek && (p.look = (p.look || 0) - dt) < 0) {
       p.look = 0.6;
-      const path = walkPath(g.world, g.cars, p.x, p.z, { x: tx, z: tz, arm: 0, r: 1 });
+      const path = walkPath(g.world, g.cars, p.x, p.z, t.foot ? { x: tx, z: tz, arm: 0, r: 1 } : held);
       p.via = path && path[Math.min(path.length - 1, 2)];
     }
-    if (p.via && d > 6 && t.foot) [tx, tz] = p.via;
+    if (p.via && seek) [tx, tz] = p.via;
     p.h += clamp(angleDiff(Math.atan2(tx - p.x, tz - p.z), p.h), -7 * dt, 7 * dt);
   }
 
@@ -209,7 +233,7 @@ export class People {
       const r = p.model.root;
       r.position.set(p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha, p.pz + (p.z - p.pz) * alpha);
       r.rotation.y = p.h;
-      p.model.pose(p.dazed > 0 ? (p.y > 0.1 || p.dazed > 0.7 ? 'benommen' : 'steh') : p.moving ? 'lauf' : 'steh', time + p.clock, p.pace);
+      p.model.pose(p.dazed > 0 ? (p.y > 0.1 || p.dazed > 0.7 ? 'benommen' : 'steh') : p.pull ? 'zieh' : p.moving ? 'lauf' : 'steh', time + p.clock, p.pace);
     }
   }
 }

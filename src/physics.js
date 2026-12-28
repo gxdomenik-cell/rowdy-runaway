@@ -73,8 +73,8 @@ export function drive(v, steer, brake, dt) {
 
   // Seitlicher Halt: Das Auto rutscht und fängt sich
   const loose = t.crew === undefined ? DRIVE.slideLoose * clamp((Math.abs(side) - DRIVE.slideFrom) / 7, 0, 1) : 0; // Einsatzwagen brechen nicht aus
-  const loss = (1 - DRIVE.slideGripLoss * Math.abs(v.steer) * clamp(pace / t.speed, 0, 1)) * (1 - loose);
-  const grip = t.grip * s.grip * (extra.grip || 1) * loss * (brake && f > 4 ? DRIVE.brakeGrip : 1);
+  const loss = (t.crew === undefined ? 1 - DRIVE.slideGripLoss * Math.abs(v.steer) * clamp(pace / t.speed, 0, 1) : 1) * (1 - loose);
+  const grip = t.grip * s.grip * (extra.grip || 1) * loss * (brake && f > 4 && t.crew === undefined ? DRIVE.brakeGrip : 1);
   const kept = side * Math.exp(-grip * dt);
   if (f > 0 && !brake) f = Math.sqrt(f * f + (side * side - kept * kept) * DRIVE.slideKeep);
   side = kept;

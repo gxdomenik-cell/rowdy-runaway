@@ -166,7 +166,15 @@ async function hunt() {
     const kinds = new Set(), end = {}; let s = 0, blocks = 0;
     for (const level of [0, 1, 1, 2, 2, 3, 4, 4, 5, 5]) { g.restart(); g.enemies.reset(); g.level = level; g.points = [0, 800, 1500, 2400, 3600, 5200][level];
       const x = g.simulate(30, () => { for (const e of g.enemies.list) { kinds.add(e.kind); if (e.block) blocks++; } for (const a of g.enemies.air) kinds.add(a.kind); if (level > 1) { v().hp = Math.max(v().hp, 40); } if (Math.random() < 0.05) s = [0, 1, -1][Math.floor(Math.random() * 3)]; return { steer: s, brake: false, door: (g.player.foot && !!g.player.near) || Math.random() < 0.01 }; }); end[x.reason] = 1; }
-    out.kinds = [...kinds].sort().join(' '); out.blocks = blocks > 0;`);
+    out.kinds = [...kinds].sort().join(' '); out.blocks = blocks > 0;
+    // Freie Strecke: Die Polizei holt jedes Auto ein, auch das schnellste mit Turbo
+    E.add = add;
+    const near = w.near, surface = w.surface, wet = w.hasWater; w.near = () => 0; w.surface = () => 'road'; w.hasWater = () => false; out.catch = {};
+    for (const [car, turbo] of [['knubbel', 0], ['zitronenpfeil', 0], ['zitronenpfeil', 1]]) { g.restart(); g.enemies.wait = g.enemies.block = g.enemies.airWait = 1e9; g.traffic.clear(); g.traffic.wait = 1e9;
+      const o = K.ORTE.find((o) => o.id === 'knochen'); g.player.reset({ x: o.x, z: o.z, h: -1.6 }, { car, figure: 'kalle', upgrades: { motor: 3 } }); if (turbo) g.player.collect('turbo'); g.player.car.v.vx = -30; let e = null, at = 0, t = 0;
+      g.simulate(12, () => { t += 1 / 60; const v = g.player.car.v; if (turbo && g.player.power[0]) g.player.power[0].left = 9; if (t > 1 && !e) e = g.enemies.add('streife', v.x + 45, v.z, -1.57, 28); if (e && !at && Math.hypot(e.v.x - v.x, e.v.z - v.z) < 7) at = t - 1; return { steer: 0, brake: false }; }); out.catch[car + (turbo ? ' mit Turbo' : '')] = +at.toFixed(1); }
+    Object.assign(w, { near, surface, hasWater: wet });`);
+  check(Object.values(r.catch).every((t) => t > 0 && t < 7), 'die Polizei holt jedes Auto ein, 45 m Vorsprung', Object.entries(r.catch).map(([k, t]) => `${k} ${t} s`).join(', '));
   check(r.first < 2, 'der erste Streifenwagen kommt sofort', `${r.first.toFixed(1)} s`);
   check(r.seen === 0 && r.count > 20, 'Verfolger erscheinen nie im Bild', `${r.count} geprüft`);
   check(['gelaende', 'heli', 'kampfheli', 'mannschaft', 'panzer', 'streife', 'ufo'].every((q) => r.kinds.includes(q)) && r.blocks, 'alle Arten von Verfolgern und Sperren kommen vor', r.kinds);
@@ -177,8 +185,14 @@ async function hunt() {
 async function onFoot() {
   const { errors, r } = await calc('fuss', '?seed=5', `
     const p = g.player;
-    // Stehen bleiben im Auto: geschnappt, aber mit Vorwarnung
-    g.restart(); let warned = 0; const a = g.simulate(30, (g) => { if (p.bust > 0) warned += 1 / 60; return brake(g); }); out.stand = a.reason; out.warned = warned;
+    // Stehen bleiben im Auto: Polizisten ziehen einen heraus, erst wer dann festgehalten wird, hat verloren
+    g.restart(); let warned = 0, outAt = 0, still = 0; const a = g.simulate(60, (g) => { if (p.bust > 0) warned += 1 / 60; if (p.foot && !outAt) outAt = g.time; if (!p.foot) p.car.v.hp = 100; return brake(g); }); out.stand = a.reason; out.warned = warned; out.outAt = outAt; out.after = p.time - outAt;
+    // Streifenwagen direkt daneben, aber niemand steigt aus: nichts passiert
+    g.restart(); quiet(); g.simulate(0.5, brake); const near = g.enemies.add('streife', p.car.v.x + 4, p.car.v.z, 0, 0); near.v.type.crew = 0; let most = 0; g.simulate(8, () => { p.car.v.vx = p.car.v.vz = 0; p.car.v.hp = 100; most = Math.max(most, p.bust); return { steer: 0, brake: false }; }); out.beside = !p.foot && g.state === 'ride' && most === 0;
+    // Wegfahren schüttelt sie ab
+    g.restart(); quiet(); g.simulate(3, brake); const cop = () => g.people.add('polizist', p.car.v.x + Math.cos(p.car.v.h) * 2, p.car.v.z - Math.sin(p.car.v.h) * 2, 0); cop(); g.simulate(0.8, () => { p.car.v.vx = p.car.v.vz = 0; return { steer: 0, brake: false }; }); out.pulled = p.bust; Object.assign(p.car.v, { vx: Math.sin(p.car.v.h) * 12, vz: Math.cos(p.car.v.h) * 12 }); g.simulate(1.2); out.away = !p.foot && p.bust === 0;
+    // Festgehalten: schnelles Tippen befreit, danach ist kurz Ruhe
+    g.restart(); quiet(); g.simulate(3, brake); g.simulate(0.05, () => ({ steer: 0, brake: true, door: !p.foot })); g.simulate(1, brake); g.people.add('polizist', p.me.x + 1, p.me.z, 0); let held = 0, k = 0; g.simulate(3, () => { if (p.held) held++; return { steer: p.held && k++ % 10 < 5 ? 1 : 0, brake: !p.held }; }); out.free = held > 5 && held < 120 && g.state === 'ride' && p.grabs > 0;
     // Aussteigen: Polizisten kommen heraus und schnappen zu
     g.restart(); let cops = 0; const b = g.simulate(40, (g, t) => { cops = Math.max(cops, g.people.officers.length); return { ...brake(g), door: t > 1 && !p.foot }; }); out.cops = cops; out.foot = b.reason;
     // Ein besetztes Einsatzfahrzeug klauen: Es gehört danach dem Spieler
@@ -199,7 +213,10 @@ async function onFoot() {
     p.enter(p.car, g); g.people.officers.forEach((o) => Object.assign(o, { x: van.v.x + 1.7, z: van.v.z, dazed: 0 })); p.car.v.vx = 0; p.car.v.vz = 20; g.simulate(1); out.back = g.people.officers.length === 0 && g.enemies.list.includes(van);
     // Herzen
     g.restart(); quiet(); g.simulate(0.1, () => ({ steer: 0, brake: true, door: !p.foot })); for (let i = 0; i < 5; i++) { p.hurtPause = 0; p.hurt(20, g); } g.simulate(0.1, brake); out.ko = g.reason;`);
-  check(r.stand === 'geschnappt' && r.warned > 1.5, 'stehen bleiben: geschnappt mit Vorwarnung', `${r.warned.toFixed(1)} s Balken`);
+  check(r.stand === 'geschnappt' && r.outAt > 0 && r.after > 2.5 && r.warned > 2.5, 'stehen bleiben: erst aus dem Auto gezogen, dann festgehalten', `${r.after.toFixed(1)} s dazwischen, ${r.warned.toFixed(1)} s Balken`);
+  check(r.beside, 'eine Streife, die nur daneben steht, beendet die Runde nicht');
+  check(r.pulled > 0.2 && r.away, 'wegfahren schüttelt Polizisten an der Tür ab');
+  check(r.free, 'festgehalten: schnelles Tippen befreit');
   check(r.cops > 0 && r.foot === 'geschnappt', 'zu Fuß: Polizisten steigen aus und schnappen zu', `${r.cops} Polizisten`);
   check(r.stolen && r.drives, 'Einsatzfahrzeug klauen und damit losfahren');
   check(r.swims && r.sunk, 'Auto versinkt, der Spieler schwimmt');

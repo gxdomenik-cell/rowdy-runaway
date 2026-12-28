@@ -1,5 +1,5 @@
 // Der Spieler: im Auto, zu Fuß und im Wasser. Ein- und Aussteigen, Power-ups, Zustand.
-import { ATTACKS, BUST, DAMAGE, EFFECTS, FIGURES, FOOT, POWERUPS, SCORE, VEHICLES, WORLD } from './config.js';
+import { ATTACKS, BUST, DAMAGE, EFFECTS, FIGURES, FOOT, LEVELS, POWERUPS, SCORE, VEHICLES, WORLD } from './config.js';
 import { angleDiff, carDistance, clamp, drive, settle } from './physics.js';
 import { makeCar, makeFigure, rgb } from './models.js';
 import { fall, fling, pushOut } from './people.js';
@@ -29,6 +29,10 @@ export class Player {
     this.foot = false;
     this.hearts = this.look.hearts;
     this.bust = 0;      // 0 bis 1, bei 1 geschnappt
+    this.slow = 0;      // so lange steht das Auto schon
+    this.held = false;  // ein Polizist hält ihn fest
+    this.taps = this.grabs = 0;
+    this.freeUntil = BUST.grace;
     this.time = 0;
     this.ramPause = 0;
     this.hurtPause = 0;
@@ -57,6 +61,10 @@ export class Player {
   get jammed() {
     return this.power.some((p) => p.id === 'stoerer');
   }
+  /** Gerade darf ihn kein Polizist packen */
+  get safe() {
+    return this.time < this.freeUntil || this.lift > 0 || this.shielded || this.jammed;
+  }
   get moving() {
     return this.target.speed > SCORE.movingFrom;
   }
@@ -79,7 +87,12 @@ export class Player {
     else if (this.foot) this.walk(input, g, dt);
     else this.ride(input, g, dt);
     this.aim();
-    this.near = this.foot && !this.me.dazed ? this.findCar(g) : null;
+    this.slow = !this.foot && this.target.speed < BUST.speed ? this.slow + dt : 0;
+    // Tippen zählen: jeder neue Druck links oder rechts
+    const l = input.left ?? input.steer > 0, r = input.right ?? input.steer < 0;
+    if (this.held && ((l && !this.wasLeft) || (r && !this.wasRight))) this.tug(g);
+    (this.wasLeft = l), (this.wasRight = r);
+    this.near = this.foot && !this.me.dazed && !this.held ? this.findCar(g) : null;
     // Angekommen: von allein einsteigen
     if (this.foot && this.goal && this.near === this.goal && this.manual <= 0 && !input.brake && !this.lift) this.enter(this.goal, g);
     this.tide(g, dt);
@@ -160,7 +173,7 @@ export class Player {
       const [tx, tz] = this.path[0], turn = angleDiff(Math.atan2(tx - p.x, tz - p.z), p.h);
       p.h += clamp(turn, -FOOT.turn * dt, FOOT.turn * dt);
     }
-    const pace = input.brake ? 0 : wet ? this.look.swim : this.look.run, k = 1 - Math.exp(-(wet ? 4 : 11) * dt);
+    const pace = input.brake || this.held ? 0 : wet ? this.look.swim : this.look.run, k = 1 - Math.exp(-(wet ? 4 : 11) * dt);
     p.vx += (Math.sin(p.h) * pace - p.vx) * k;
     p.vz += (Math.cos(p.h) * pace - p.vz) * k;
     p.x += p.vx * dt;
@@ -301,7 +314,8 @@ export class Player {
     this.car = e;
     this.foot = false;
     this.swim = 0;
-    this.bust = 0;
+    this.bust = this.slow = 0;
+    this.held = false;
     this.near = this.goal = this.path = null;
     this.trail.mesh.visible = false;
     this.figure.root.visible = false;
@@ -333,7 +347,7 @@ export class Player {
     g.effects.crunch(x, z, speed, this.paint);
     g.effects.kick(Math.min(1.1, speed / 20));
     g.sound.play('crash', Math.min(1, speed / 18));
-    if (speed > DAMAGE.wallFrom) this.hurt((speed - DAMAGE.wallFrom) * DAMAGE.wall, g);
+    if (speed > DAMAGE.wallFrom) this.hurt((speed - DAMAGE.wallFrom) * DAMAGE.wall * Math.min(1, 0.4 + LEVELS[g.level].weh * 0.6), g);
   }
 
   ram(speed, x, z, g, factor = 1) {
@@ -343,7 +357,7 @@ export class Player {
     if (this.ramPause > 0) return;
     this.ramPause = DAMAGE.ramPause;
     g.sound.play('crash', Math.min(1, speed / 16));
-    this.hurt((DAMAGE.ramBase + (speed - DAMAGE.ramFrom) * DAMAGE.ram) * factor, g);
+    this.hurt((DAMAGE.ramBase + (speed - DAMAGE.ramFrom) * DAMAGE.ram) * factor * LEVELS[g.level].weh, g);
   }
 
   /** Power-up aufnehmen. false, wenn schon zwei aktiv sind. */
@@ -360,21 +374,58 @@ export class Player {
     return true;
   }
 
-  /** Geschnappt-Balken: im Auto nur, wenn es steht. Zu Fuß, wenn ein Polizist zu nah ist. Losfahren leert ihn. */
+  /**
+   * Der Balken. Im Auto füllt er sich nur, solange Polizisten an der Tür ziehen. Ist er voll, steht man auf der Straße.
+   * Zu Fuß füllt er sich, solange einen jemand festhält. Erst dann ist man geschnappt. Liefert dann true.
+   */
   checkBust(g, dt) {
-    const t = this.target;
-    let close = false, fill = BUST.fill;
-    if (this.time > BUST.grace && !this.lift && !this.shielded && !this.jammed) {
-      if (this.foot) {
-        fill = BUST.footFill;
-        close = !this.swim && g.people.list.some((p) => p.role === 'polizist' && p.dazed <= 0 && Math.hypot(p.x - t.x, p.z - t.z) < BUST.footNear);
-      } else if (t.speed < BUST.speed) {
-        close = g.enemies.list.some((e) => !e.v.wreck && !e.block && Math.hypot(e.v.x - t.x, e.v.z - t.z) < BUST.near + e.v.arm - 1)
-          || g.people.list.some((p) => p.role === 'polizist' && p.dazed <= 0 && Math.hypot(p.x - t.x, p.z - t.z) < 4.5);
-      }
+    const t = this.target, cops = g.people.list.filter((p) => p.role === 'polizist' && p.dazed <= 0);
+    let hands = 0;
+    if (!this.foot) hands = this.safe ? 0 : cops.filter((p) => p.pull).length;
+    else {
+      const free = this.safe || this.swim || this.me.dazed > 0, reach = BUST.grab + (this.held ? 0.8 : 0);
+      if (!free) hands = cops.filter((p) => Math.hypot(p.x - t.x, p.z - t.z) < reach).length;
+      if (hands && !this.held) this.taps = 0;
+      this.held = hands > 0;
     }
-    this.bust = clamp(this.bust + (close ? dt / fill : -dt / BUST.drain), 0, 1);
-    return this.bust >= 1;
+    this.bust = clamp(this.bust + (hands ? (dt * (0.8 + 0.2 * hands)) / (this.foot ? BUST.hold : BUST.pull) : -dt / BUST.drain), 0, 1);
+    if (this.bust < 1) return false;
+    if (this.foot) return true;
+    this.dragOut(g, cops.filter((p) => p.pull));
+    return false;
+  }
+
+  /** Aus dem Auto gezogen: Alle purzeln durcheinander, der Spieler ist zuerst wieder auf den Beinen */
+  dragOut(g, cops) {
+    const v = this.car.v, c = cops[0], lx = Math.cos(v.h), lz = -Math.sin(v.h), side = (c.x - v.x) * lx + (c.z - v.z) * lz < 0 ? -1 : 1, p = this.me;
+    this.leave(g, false);
+    Object.assign(p, { x: v.x + lx * side * (v.r + 1), z: v.z + lz * side * (v.r + 1) });
+    (p.px = p.x), (p.pz = p.z);
+    fling(p, lx * side * 6 + Math.sin(v.h) * 3, lz * side * 6 + Math.cos(v.h) * 3, 6, 0.55);
+    p.h = Math.atan2(p.vx, p.vz);
+    for (const o of g.people.officers) if (Math.hypot(o.x - v.x, o.z - v.z) < 6) fling(o, lx * side * -1.5 - Math.sin(v.h) * 3, lz * side * -1.5 - Math.cos(v.h) * 3, 4, BUST.escape);
+    this.freeUntil = this.time + BUST.escape;
+    this.aim();
+    g.effects.kick(0.5);
+    g.sound.play('hui');
+    g.hint('Rausgezogen! Lauf zum nächsten Auto.');
+  }
+
+  /** Festgehalten: Jeder Tipp hilft, nach genug Tipps reißt man sich los */
+  tug(g) {
+    this.bust = Math.max(0, this.bust - BUST.tug);
+    g.effects.kick(0.12);
+    if (++this.taps < Math.min(BUST.tapsMax, BUST.taps + this.grabs)) return;
+    this.grabs++;
+    this.held = false;
+    this.bust = 0;
+    this.freeUntil = this.time + BUST.escape;
+    const p = this.me;
+    for (const o of g.people.officers) {
+      const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz) || 1;
+      if (d < 4) fling(o, (dx / d) * 6, (dz / d) * 6, 6, BUST.escape);
+    }
+    g.sound.play('hui');
   }
 
   explode(g) {
@@ -393,7 +444,7 @@ export class Player {
     r.position.set(p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha, p.pz + (p.z - p.pz) * alpha);
     r.rotation.y = p.h;
     const pace = Math.hypot(p.vx, p.vz);
-    this.figure.pose(p.dazed > 0 || this.lift > 0 ? 'benommen' : this.swim ? 'schwimm' : pace > 1 ? 'lauf' : 'steh', time, pace);
+    this.figure.pose(p.dazed > 0 || this.lift > 0 ? 'benommen' : this.held ? 'zieh' : this.swim ? 'schwimm' : pace > 1 ? 'lauf' : 'steh', time, pace);
     this.trail.draw(r.position.x, r.position.z, this.lift > 0 || p.dazed > 0 ? null : this.path, this.goal ? this.goal.v.r + 1.4 : 0, time);
     r.visible = this.hurtPause <= 0 || (time * 9) % 1 < 0.7;
     return r.position;

@@ -173,7 +173,7 @@ class Outlines {
       n++;
     };
     const p = g.player;
-    if (g.state !== 'menu' && !p.gone && !p.target.water) add(p.foot ? p.figure.body : p.car.model.body, this.paint.me);
+    if (g.state !== 'menu' && !p.gone && !p.target.water && !p.bust) add(p.foot ? p.figure.body : p.car.model.body, this.paint.me);
     if (g.state === 'ride') for (const e of g.enemies.list) if (n < 10 && !e.v.wreck && !e.v.sink && g.onScreen(e.v.x, e.v.z)) add(e.model.body, this.paint.enemy);
     for (let i = n; i < this.list.length; i++) this.list[i].visible = false;
   }

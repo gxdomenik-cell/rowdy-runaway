@@ -1,6 +1,6 @@
 // Alle Zahlen zum Einstellen. Längen in Metern, Zeiten in Sekunden, Tempo in Metern pro Sekunde.
 
-export const VERSION = '0.9.0';
+export const VERSION = '0.9.1';
 
 export const WORLD = {
   tile: 64,            // Kantenlänge einer Kachel
@@ -87,11 +87,11 @@ export const VEHICLES = {
   bertha: car('Dicke Bertha', 'boot', 19, 8, 1.15, 1.9, 13, 620, 15.5, 4.8, '#c9473c', { crush: true, text: 'Ein ganzer Frachter. Bremsweg: ja.' }),
   ente: car('Riesenente', 'boot', 27, 20, 2.6, 2.2, 1.5, 170, 5.4, 3, '#ffd34d', { secret: 'ententeich', text: 'Quietscht vor Freude.' }),
   // Verfolger
-  streife: car('Streifenwagen', 'polizei', 28.5, 20, 2.5, 5, 1.3, 48, 4.3, 1.95, null, { response: 10, crew: 1, points: 30, coins: 3 }),
-  mannschaft: car('Einsatzwagen', 'polizei', 28, 17, 2.1, 5, 3.1, 130, 5.7, 2.3, null, { response: 9, crew: 2, points: 60, coins: 5 }),
-  gelaende: car('Geländewagen', 'polizei', 31, 23, 2.6, 5.2, 2.1, 105, 4.5, 2.2, null, { response: 10, crew: 1, points: 80, coins: 6, terrain: { sand: { speed: 1.08, grip: 1.3 }, gras: { speed: 1.06, grip: 1.25 }, feld: { speed: 1.1, grip: 1.3 }, schnee: { speed: 1.08, grip: 1.4 } } }),
+  streife: car('Streifenwagen', 'polizei', 28.5, 34, 2.8, 5.4, 1.3, 48, 4.3, 1.95, null, { response: 10, crew: 1, points: 30, coins: 3 }),
+  mannschaft: car('Einsatzwagen', 'polizei', 28, 29, 2.35, 5.4, 3.1, 130, 5.7, 2.3, null, { response: 9, crew: 2, points: 60, coins: 5 }),
+  gelaende: car('Geländewagen', 'polizei', 31, 35, 2.85, 5.6, 2.1, 105, 4.5, 2.2, null, { response: 10, crew: 1, points: 80, coins: 6, terrain: { sand: { speed: 1.08, grip: 1.3 }, gras: { speed: 1.06, grip: 1.25 }, feld: { speed: 1.1, grip: 1.3 }, schnee: { speed: 1.08, grip: 1.4 } } }),
   panzer: car('Panzer', 'polizei', 15, 9, 1.3, 9, 11, 420, 6.2, 3.4, null, { response: 5, crew: 0, crush: true, points: 200, coins: 15 }),
-  wasserstreife: car('Wasserstreife', 'polizei', 28, 17, 2.1, 2.6, 1.6, 80, 6, 2.3, null, { response: 8, crew: 0, points: 60, coins: 5, boat: true, swims: true }),
+  wasserstreife: car('Wasserstreife', 'polizei', 28, 25, 2.3, 2.8, 1.6, 80, 6, 2.3, null, { response: 8, crew: 0, points: 60, coins: 5, boat: true, swims: true }),
 };
 for (const v of Object.values(VEHICLES)) if (v.group === 'boot') v.boat = v.swims = true;
 export const GROUPS = { normal: 'Normal', sport: 'Sport', brummer: 'Brummer', verrueckt: 'Verrückt', boot: 'Schiffe' };
@@ -118,14 +118,15 @@ export const TRAFFIC = {
 
 // Sterne. from: ab so vielen Punkten. [von, bis]: so viele gleichzeitig, wächst bis zum nächsten Stern.
 // gap: Sekunden bis zum nächsten Verfolger, sperre: Sekunden bis zur nächsten Straßensperre,
-// tempo: wie schnell sie fahren, schlau: wie oft sie abfangen und einkesseln, rage: kürzere Pausen zwischen Angriffen
+// tempo: wie schnell sie fahren, schlau: wie oft sie abfangen und einkesseln, beamte: so viele Polizisten zu Fuß,
+// weh: wie stark Rammstöße dem Spieler schaden, rage: kürzere Pausen zwischen Angriffen
 export const LEVELS = [
-  { from: 0, streife: [1, 4], gap: 4.5, tempo: 1, schlau: 0.35 },
-  { from: 800, streife: [4, 6], heli: [1, 1], gap: 3.2, sperre: 17, tempo: 1.04, schlau: 0.55 },
-  { from: 1500, streife: [4, 5], mannschaft: [1, 2], heli: [1, 1], gap: 2.7, sperre: 14, tempo: 1.08, schlau: 0.7 },
-  { from: 2400, streife: [3, 4], mannschaft: [1, 2], gelaende: [2, 3], kampfheli: [1, 1], gap: 2.3, sperre: 12, tempo: 1.12, schlau: 0.85 },
-  { from: 3600, streife: [3, 3], mannschaft: [2, 2], gelaende: [3, 4], kampfheli: [1, 2], panzer: [1, 2], gap: 2, sperre: 10, tempo: 1.16, schlau: 1, rage: 0.85 },
-  { from: 5200, streife: [2, 3], mannschaft: [2, 3], gelaende: [4, 5], kampfheli: [2, 2], panzer: [2, 2], ufo: [1, 1], gap: 1.6, sperre: 9, tempo: 1.2, schlau: 1, rage: 0.7 },
+  { from: 0, streife: [1, 3], gap: 5, tempo: 1, schlau: 0.35, beamte: 2, weh: 0.4 },
+  { from: 800, streife: [3, 5], heli: [1, 1], gap: 3.2, sperre: 17, tempo: 1.03, schlau: 0.55, beamte: 3, weh: 0.6 },
+  { from: 1500, streife: [4, 5], mannschaft: [1, 2], heli: [1, 1], gap: 2.7, sperre: 14, tempo: 1.05, schlau: 0.7, beamte: 4, weh: 0.8 },
+  { from: 2400, streife: [3, 4], mannschaft: [1, 2], gelaende: [2, 3], kampfheli: [1, 1], gap: 2.3, sperre: 12, tempo: 1.08, schlau: 0.8, beamte: 5, weh: 1 },
+  { from: 3600, streife: [3, 3], mannschaft: [2, 2], gelaende: [3, 4], kampfheli: [1, 2], panzer: [1, 2], gap: 2, sperre: 10, tempo: 1.1, schlau: 0.8, beamte: 6, weh: 1.1, rage: 0.85 },
+  { from: 5200, streife: [2, 3], mannschaft: [2, 3], gelaende: [4, 5], kampfheli: [2, 2], panzer: [2, 2], ufo: [1, 1], gap: 1.6, sperre: 9, tempo: 1.12, schlau: 0.8, beamte: 7, weh: 1.2, rage: 0.7 },
 ];
 
 export const SCORE = {
@@ -162,30 +163,39 @@ export const DAMAGE = {
   fireBelow: 0.15,
 };
 
+// Verlieren kann man nur, wenn ein Polizist einen wirklich festhält. Steht das Auto, zieht er einen erst heraus.
 export const BUST = {
-  speed: 4.5,          // langsamer als das gilt als „steht“
-  near: 9,             // so nah muss eine Streife sein
-  fill: 1.8,           // Sekunden bis geschnappt
-  drain: 1.2,            // Sekunden, bis der Balken wieder leer ist
+  speed: 6.5,          // langsamer als das gilt als „steht“ …
+  after: 0.2,          // … und so lange, dann steigen sie aus
+  range: 20,           // so nah muss ihr Wagen sein
+  reach: 1.05,         // so nah muss ein Polizist an der Tür sein
+  pull: 1.4,           // Sekunden, bis er einen herausgezogen hat
+  drain: 0.8,          // Sekunden, bis der Balken wieder leer ist
   grace: 2.5,          // Schonzeit nach dem Start
-  footNear: 2.3,       // zu Fuß: so nah muss ein Polizist kommen
-  footFill: 1.2,
+  escape: 1.6,         // so lange liegen sie nach dem Herausziehen selbst am Boden: Zeit zum Weglaufen
+  grab: 1.35,          // zu Fuß: so nah muss er kommen, um einen festzuhalten
+  hold: 2.2,           // festgehalten: Sekunden bis geschnappt
+  tug: 0.07,           // so viel Balken nimmt jeder Tipp weg
+  taps: 5,             // so oft tippen, dann ist man frei. Jedes Mal einmal mehr, höchstens …
+  tapsMax: 14,
 };
 
 export const PATROL = {
-  firstAt: 0.6,        // die erste kommt sofort
+  firstAt: 1.2,        // die erste kommt fast sofort
   spawnMin: 68,
-  spawnMax: 92,
+  spawnMax: 84,
   dropAt: 125,         // abgehängt: verschwindet und kommt neu
   leadMax: 1.7,        // so weit wird der Weg des Spielers vorausberechnet
-  far: 1.3,            // weit hinten fahren sie so viel schneller als der Spieler …
-  middle: 1.14,        // … auf mittlerem Abstand so viel …
-  close: 1.05,         // … und direkt am Spieler so viel
-  careless: 0.12,      // Anteil der Zeit, in dem sie nicht auf Hindernisse achten (bei einem Stern)
-  tightTurn: 0.85,     // muss sie stärker als so weit drehen (Bogenmaß), nimmt sie nah am Spieler Tempo raus
-  tightSpeed: 15,
-  parkAt: 6,           // steht der Spieler, hält sie in diesem Abstand an und kesselt ihn ein
-  stunned: 0.55,       // so lange rollt sie nach einem Treffer aus
+  far: 1.6,            // weit hinten fahren sie so viel schneller als der Spieler …
+  middle: 1.36,        // … auf mittlerem Abstand so viel …
+  close: 1.16,         // … und direkt am Spieler so viel
+  road: 37,            // höchstens so schnell, wenn sie Straßen folgen müssen
+  lagFrom: 62,         // weiter weg und außer Sicht: nach so vielen Sekunden kommt ein anderer näher dran
+  lagTime: 2.5,
+  tightTurn: 0.95,     // muss sie stärker als so weit drehen (Bogenmaß), nimmt sie nah am Spieler Tempo raus
+  tightSpeed: 14,
+  parkAt: 3.5,         // steht der Spieler, hält sie in diesem Abstand an und kesselt ihn ein
+  stunned: 0.35,       // so lange rollt sie nach einem Treffer aus
   wreckTime: 5,
 };
 
@@ -207,8 +217,8 @@ export const FOOT = {
   manual: 0.7,         // so lange nach dem Lenken läuft sie weiter geradeaus
   sink: 1.1,           // Sekunden, bis ein Auto untergeht
   hurtPause: 1.2,
-  copSpeed: 8.3,
-  copMax: 7,
+  copSpeed: 8.4,
+  copSprint: 11,       // zur Tür und zurück zum Dienstwagen rennen sie schneller
 };
 
 // run: Lauftempo, swim: Schwimmtempo, hearts: Herzen
