@@ -25,7 +25,7 @@ export class Player {
     this.car.role = 'spieler';
     this.scene.add(this.car.model.root, this.figure.root);
     this.me = { x: start.x, z: start.z, h: start.h, vx: 0, vz: 0, y: 0, vy: 0, dazed: 0, px: 0, pz: 0, py: 0 };
-    this.foot = false;
+    this.foot = this.showcase = false;
     this.hearts = this.look.hearts;
     this.bust = 0;      // 0 bis 1, bei 1 geschnappt
     this.time = 0;
@@ -40,6 +40,21 @@ export class Player {
     this.power.length = 0;
     this.near = null;
     this.aim();
+  }
+
+  /** In der Garage: Fahrzeug oder Figur zeigen, Gesperrtes als schwarze Silhouette */
+  present(locked, figure) {
+    const { v, model } = this.car;
+    v.h = v.ph = 0.35;
+    this.showcase = figure;
+    this.figure.root.visible = figure;
+    model.root.visible = !figure;
+    model.root.scale.setScalar(Math.min(1, 5.6 / v.type.length)); // auch der Bus passt ins Schaufenster
+    (figure ? this.figure : model).cover(locked);
+  }
+
+  turn(dt) {
+    this.car.v.h += dt * 0.5;
   }
 
   get v() {
@@ -328,6 +343,15 @@ export class Player {
   }
 
   render(alpha, dt, time) {
+    if (this.showcase) {
+      const v = this.car.v;
+      this.figure.root.position.set(v.x, 0, v.z);
+      this.figure.root.scale.setScalar(2.9);
+      this.figure.root.rotation.order = 'YXZ';
+      this.figure.root.rotation.set(-0.42, 0.7 + Math.sin(time * 0.8) * 0.45, 0); // zurückgelehnt, damit man das Gesicht sieht
+      this.figure.pose('lauf', time * 0.7, 0.7);
+      return this.figure.root.position;
+    }
     if (!this.foot) return showCar(this.car, alpha, dt, time);
     const p = this.me, r = this.figure.root;
     r.position.set(p.px + (p.x - p.px) * alpha, p.py + (p.y - p.py) * alpha, p.pz + (p.z - p.pz) * alpha);

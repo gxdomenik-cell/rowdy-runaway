@@ -54,8 +54,9 @@ src/traffic.js     Normaler Verkehr und geparkte Autos
 src/minimap.js     Minikarte
 src/effects.js     Staub, Trümmer, Explosionen, Reifenspuren
 src/audio.js       Motor, Sirenen, Crashs, Musik
-src/ui.js          Anzeige, Menüs, Garage, Missionen
-src/save.js        Spielstand
+src/ui.js          Anzeige und Menüs
+src/garage.js      Garage, Figuren, Missionen
+src/save.js        Spielstand, Kaufen, Missionen zählen
 src/leaderboard.js Bestenliste
 ```
 
@@ -202,7 +203,7 @@ Motor (Tonhöhe nach Tempo), Sirenen (Lautstärke nach Abstand), Crashs, Explosi
 - [x] Etappe 2: Jagd
 - [x] Etappe 3: Zu Fuß
 - [x] Etappe 4: Welt
-- [ ] Etappe 5: Sammeln
+- [x] Etappe 5: Sammeln
 - [ ] Etappe 6: Ton und Feinschliff
 - [ ] Etappe 7: Veröffentlichen
 - [ ] Etappe 8: Bestenliste

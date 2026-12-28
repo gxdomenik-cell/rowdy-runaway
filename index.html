@@ -44,7 +44,7 @@ body {
 
 .schrift { font-family: Bungee, Rubik, system-ui, sans-serif; font-weight: 400; line-height: 1; }
 .nur { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
-#feld[data-zustand=menu] #start,
+#feld[data-zustand=menu] #start, #feld[data-zustand=garage] #garage, #feld[data-zustand=missionen] #missionen,
 #feld[data-zustand=fahrt] #anzeige, #feld[data-zustand=pause] #anzeige,
 #feld[data-zustand=pause] #pausenbild, #feld[data-zustand=ende] #ende { visibility: visible; }
 
@@ -141,11 +141,66 @@ body {
   font-size: 18px; animation: locken 1.3s ease-in-out infinite;
 }
 @keyframes locken { 50% { scale: 1.045 } }
-#ecke { position: absolute; right: var(--r); top: var(--o); display: grid; justify-items: end; gap: 6px; }
+#leiste { position: absolute; right: var(--r); top: var(--o); bottom: calc(var(--u) + 4px); display: flex; flex-direction: column; align-items: stretch; gap: 9px; width: 168px; }
+.tafelknopf { flex: 0 1 50px; min-height: 40px; border: 0; border-radius: 12px; background: var(--tinte); color: var(--creme); font: 700 16px/1 Rubik, sans-serif; display: flex; align-items: center; gap: 10px; padding: 0 13px; cursor: pointer; pointer-events: auto; text-align: left; }
+.tafelknopf svg { width: 22px; height: 22px; flex: none; fill: var(--gelb); }
+.tafelknopf:active, .rund:active, .pfeil:active { scale: .96; }
+.zaehler { margin-left: auto; min-width: 22px; padding: 4px 6px; border-radius: 8px; background: var(--rot); text-align: center; font-size: 14px; }
+.zaehler:empty { display: none; }
+.geldstand { height: 44px; padding: 0 13px; display: flex; align-items: center; gap: 8px; background: var(--tinte); border-radius: 12px; font: 400 19px/1 Bungee, Rubik, sans-serif; }
+
+/* ---------- Garage und Missionen ---------- */
+.kopf { position: absolute; left: var(--l); right: var(--r); top: var(--o); display: flex; gap: 9px; align-items: center; z-index: 1; }
+.kopf .geldstand { margin-left: auto; }
+.kopf h2 { font-size: 24px; text-shadow: 0 2px 0 var(--tinte), 0 3px 0 var(--tinte), 2px 1px 0 var(--tinte), -2px 1px 0 var(--tinte), 2px -1px 0 var(--tinte), -2px -1px 0 var(--tinte); }
+.rund { width: 48px; height: 44px; border: 0; border-radius: 12px; background: var(--tinte); display: grid; place-items: center; cursor: pointer; pointer-events: auto; }
+.rund svg { width: 22px; height: 22px; fill: var(--creme); }
+.reiter { display: flex; background: var(--tinte); border-radius: 12px; padding: 4px; }
+.reiter button { height: 36px; padding: 0 14px; border: 0; border-radius: 9px; background: none; color: var(--creme); font: 700 15px/1 Rubik, sans-serif; cursor: pointer; pointer-events: auto; }
+.reiter button[aria-pressed=true] { background: var(--gelb); color: var(--tinte); }
+#g-tafel { position: absolute; left: var(--l); top: calc(var(--o) + 54px); bottom: var(--u); width: min(392px, 50cqw); background: var(--tinte); border-radius: 18px; padding: min(13px, 3.4cqh) 15px; display: flex; flex-direction: column; justify-content: space-between; gap: 5px; }
+#g-tafel h2 { font-size: min(25px, 7cqh); color: var(--gelb); }
+#g-text { color: #fff3d6cc; font-weight: 500; font-size: 14px; margin-top: 3px; }
+#g-werte { display: grid; gap: min(6px, 1.4cqh); }
+.wert { display: grid; grid-template-columns: 84px 1fr; grid-auto-columns: 164px; grid-auto-flow: column; align-items: center; gap: 10px; min-height: min(20px, 6cqh); font-size: 14px; }
+.wert .balken { height: 9px; }
+.ausbau { height: clamp(28px, 9.4cqh, 38px); border: 0; border-radius: 9px; background: #ffffff1f; color: var(--creme); font: 600 13px/1 Rubik, sans-serif; display: flex; align-items: center; gap: 7px; padding: 0 9px; cursor: pointer; pointer-events: auto; }
+.ausbau .preis { margin-left: auto; }
+.stufen { display: flex; gap: 2px; }
+.stufen i { width: 5px; height: 12px; border-radius: 2px; background: #ffffff38; }
+.stufen i.voll { background: var(--gelb); }
+.preis { display: inline-flex; align-items: center; gap: 5px; font-weight: 800; }
+.preis .muenze { width: 15px; height: 15px; border-radius: 4px; box-shadow: inset 0 0 0 3px #e09a12, inset 0 0 0 7px #fff0b0; }
+.teuer { opacity: .5; }
+.nein { animation: nein .3s; }
+@keyframes nein { 25% { translate: -6px 0 } 75% { translate: 6px 0 } }
+#g-farben { display: flex; gap: 6px; }
+#g-farben[hidden] { display: none; }
+.farbe { flex: 1; height: clamp(26px, 8.6cqh, 34px); border: 3px solid var(--tinte); outline: 0 solid var(--creme); border-radius: 9px; cursor: pointer; pointer-events: auto; }
+.farbe[aria-pressed=true] { outline-width: 3px; }
+#g-los { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: clamp(40px, 13cqh, 50px); padding: 0 14px; }
+#g-los.hinweis { background: #ffffff1f; color: var(--creme); box-shadow: none; font: 600 14px/1.3 Rubik, sans-serif; cursor: default; }
+.pfeil { position: absolute; top: 56%; width: 56px; height: 64px; border: 0; border-radius: 14px; background: var(--tinte); display: grid; place-items: center; cursor: pointer; pointer-events: auto; }
+.pfeil svg { width: 24px; height: 26px; fill: var(--gelb); }
+#g-links { left: calc(var(--l) + min(392px, 50cqw) + 12px); }
+#g-rechts { right: var(--r); }
+#g-nummer { position: absolute; right: var(--r); bottom: var(--u); background: var(--tinte); border-radius: 9px; padding: 5px 11px; font-size: 14px; }
+#missionen { background: #2b183699; }
+#missionen-stand { margin-left: 6px; font-size: 15px; }
+#missionen-liste { position: absolute; left: var(--l); right: var(--r); top: calc(var(--o) + 56px); bottom: var(--u); display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr); gap: 10px; }
+.mission { background: var(--tinte); border-radius: 16px; padding: min(14px, 3.4cqh) 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
+.mission b { font-size: 16px; }
+.mission .balken { height: 11px; border-radius: 6px; }
+.mission.fertig { background: #4a2360; }
+.fuss { display: flex; justify-content: space-between; align-items: center; min-height: 34px; }
+.knopf.klein { min-height: 40px; padding: 0 14px; font-size: 15px; display: flex; gap: 10px; align-items: center; }
+
+#ecke { position: absolute; left: calc(var(--l) + 2.6cqw); top: calc(60cqh + 58px); display: flex; align-items: center; gap: 8px; }
 #ecke div { background: var(--tinte); border-radius: 10px; padding: 9px 13px; }
 #ecke #version { font-size: 13px; padding: 5px 10px; font-weight: 500; }
 #ecke div:empty { display: none; }
-.hilfe { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 var(--r) var(--u) var(--l); display: flex; justify-content: space-between; align-items: end; font-size: 15px; }
+.hilfe[hidden] { display: none; }
+.hilfe { position: absolute; left: 0; right: 184px; bottom: 0; padding: 0 var(--r) var(--u) var(--l); display: flex; justify-content: space-between; align-items: end; font-size: 15px; }
 .hilfe span { display: flex; align-items: center; gap: 9px; background: var(--tinte); border-radius: 10px; padding: 9px 13px; }
 .hilfe svg { width: 24px; height: 24px; flex: none; }
 
@@ -177,10 +232,28 @@ body {
 #ende dl { grid-column: 1 / 3; display: flex; gap: 26px; margin-top: 13px; padding-top: 13px; border-top: 2px solid #ffffff24; font-weight: 500; }
 #ende dl div { display: flex; gap: 8px; }
 #ende dd { font-weight: 800; }
-#ende .nochmal { margin-left: auto; color: var(--tuerkis); font-weight: 800; }
+#ende .wahl { grid-column: 1 / 3; display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+#ende .wahl .tafelknopf { background: #ffffff1f; min-height: 46px; }
+#ende-mission { grid-column: 1 / 3; margin-top: 10px; color: var(--gelb); font-weight: 700; }
+#ende-mission:empty { display: none; }
+#ende .nochmal { margin-left: auto; padding-left: 16px; color: var(--tuerkis); font-weight: 800; }
 
 #fehler { position: absolute; left: var(--l); right: var(--r); bottom: var(--u); background: var(--tinte); padding: 10px 14px; border-radius: 10px; font-size: 14px; font-weight: 500; }
 #fehler:empty { display: none; }
+
+/* ---------- Kleine Bildschirme ---------- */
+@container (max-width: 740px) {
+  #leiste { width: 142px; }
+  .hilfe { right: 156px; font-size: 13px; }
+  .hilfe span { padding: 8px 10px; gap: 6px; white-space: nowrap; }
+  .hilfe svg { width: 16px; height: 16px; }
+}
+@container (max-height: 350px) {
+  #g-text { display: none; }
+  #g-tafel { top: calc(var(--o) + 50px); padding: 9px 14px 11px; }
+  .wert { min-height: 14px; }
+  #ansage { top: 24cqh; }
+}
 
 @media (prefers-reduced-motion: reduce) { #los, #zustand.knapp { animation: none; } }
 </style>
@@ -219,12 +292,43 @@ body {
     <section id="start" class="nur">
       <h1 class="schrift"><span>Rowdy</span><span>Runaway</span></h1>
       <div id="los" class="schrift">Wird geladen …</div>
+      <nav id="leiste">
+        <div class="geldstand"><i class="muenze"></i><span class="konto">0</span></div>
+        <button class="tafelknopf" type="button" data-geh="onGarage"><svg viewBox="0 0 24 24"><path d="M5 4h12l3 7h2v8h-3a3 3 0 0 1-6 0h-2a3 3 0 0 1-6 0H2v-8h1zm2 2.500L5.700 11H11V6.500zM13 6.500V11h4.600l-1.900-4.500z"/></svg>Garage</button>
+        <button class="tafelknopf" type="button" data-geh="onMissions"><svg viewBox="0 0 24 24"><path d="M12 1l3.200 7 7.600.700-5.700 5 1.700 7.500L12 17.300 5.200 21.200l1.700-7.500-5.700-5L8.800 8z"/></svg>Missionen<span id="m-zahl" class="zaehler"></span></button>
+      </nav>
       <div id="ecke"><div id="rekord"></div><div id="version"></div></div>
-      <div class="hilfe">
+      <div id="hilfe" class="hilfe">
         <span><svg viewBox="0 0 30 30"><path fill="#ffc933" d="M14 4v7h13v8H14v7L2 15z"/></svg>links lenken</span>
         <span>beide Seiten: bremsen</span>
         <span>rechts lenken<svg viewBox="0 0 30 30"><path fill="#ffc933" d="M16 4v7H3v8h13v7l12-11z"/></svg></span>
       </div>
+    </section>
+
+    <section id="garage" class="nur">
+      <div class="kopf">
+        <button class="rund" type="button" data-geh="onBack" aria-label="Zurück"><svg viewBox="0 0 30 30"><path d="M14 3v8h13v8H14v8L2 15z"/></svg></button>
+        <div class="reiter"><button type="button" data-reiter="autos">Fahrzeuge</button><button type="button" data-reiter="figuren">Figuren</button></div>
+        <div class="geldstand"><i class="muenze"></i><span class="konto">0</span></div>
+      </div>
+      <div id="g-tafel">
+        <div><h2 id="g-name" class="schrift"></h2><p id="g-text"></p></div>
+        <div id="g-werte"></div>
+        <div id="g-farben"></div>
+        <button id="g-los" class="knopf" type="button"></button>
+      </div>
+      <button id="g-links" class="pfeil" type="button" aria-label="Vorheriges"><svg viewBox="0 0 24 26"><path d="M18 1v24L4 13z"/></svg></button>
+      <button id="g-rechts" class="pfeil" type="button" aria-label="Nächstes"><svg viewBox="0 0 24 26"><path d="M6 1v24l14-12z"/></svg></button>
+      <div id="g-nummer"></div>
+    </section>
+
+    <section id="missionen" class="nur">
+      <div class="kopf">
+        <button class="rund" type="button" data-geh="onBack" aria-label="Zurück"><svg viewBox="0 0 30 30"><path d="M14 3v8h13v8H14v8L2 15z"/></svg></button>
+        <h2 class="schrift">Missionen</h2><span id="missionen-stand"></span>
+        <div class="geldstand"><i class="muenze"></i><span class="konto">0</span></div>
+      </div>
+      <div id="missionen-liste"></div>
     </section>
 
     <section id="pausenbild" class="nur">
@@ -241,8 +345,13 @@ body {
           <div><dt>Stufe</dt><dd id="ende-stufe"></dd></div>
           <div><dt>Verfolger zerlegt</dt><dd id="ende-zerlegt"></dd></div>
           <div><dt>Geld</dt><dd id="ende-geld"></dd></div>
-          <div class="nochmal">Tippen für neue Runde</div>
         </dl>
+        <p id="ende-mission"></p>
+        <div class="wahl">
+          <button class="tafelknopf" type="button" data-geh="onBack">Startbild</button>
+          <button class="tafelknopf" type="button" data-geh="onGarage">Garage</button>
+          <span class="nochmal">Tippen für neue Runde</span>
+        </div>
       </div>
     </section>
 

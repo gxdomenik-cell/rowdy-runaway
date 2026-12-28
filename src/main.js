@@ -14,6 +14,7 @@ import { Sound } from './audio.js';
 import { blastPush, clamp, drive, hitItems, hitSolids, hitVehicles, settle } from './physics.js';
 import { rgb } from './models.js';
 import { Ui } from './ui.js';
+import { Garage } from './garage.js';
 import * as save from './save.js';
 
 const STEP = 1 / 60;
@@ -21,7 +22,9 @@ const params = new URLSearchParams(location.search);
 const testRun = ['seed', 'stufe', 'test'].some((k) => params.has(k)); // zählt nie als Rekord
 
 const ui = new Ui();
-const saved = save.load();
+// Testrunden beginnen mit einem leeren Spielstand und werden nie gespeichert
+const saved = testRun ? { ...save.fresh(), money: Number(params.get('geld')) || 0 } : save.load();
+const keep = () => testRun || save.store(saved);
 const view = new View(ui.canvas), { scene } = view;
 const world = new World(scene), effects = new Effects(scene), player = new Player(scene), enemies = new Enemies(scene);
 const traffic = new Traffic(scene), people = new People(scene), attacks = new Attacks(scene), pickups = new Pickups(scene);
@@ -93,8 +96,10 @@ const g = {
     g.unlock(e.kind);
   },
   unlock(kind) {
-    ui.announce(`${VEHICLES[kind].name} gefunden!`, 'Geheimort entdeckt');
-    g.earn(MONEY.secret);
+    const isNew = save.unlock(saved, kind);
+    ui.announce(isNew ? `${VEHICLES[kind].name}!` : 'Geheimort!', isNew ? 'Gehört jetzt dir, für immer' : `+${MONEY.secret} Münzen`);
+    if (isNew) keep();
+    else g.round.money += MONEY.secret;
     sound.play('jubel');
   },
   /** Wasser: Autos gehen langsam unter. true, sobald nichts mehr zu sehen ist. */
@@ -165,7 +170,7 @@ function newWorld() {
   enemies.reset();
   g.round = freshRound();
   const start = world.start();
-  player.reset(start, { car: params.get('auto') || 'knubbel', figure: 'kalle' });
+  player.reset(start, save.choice(saved));
   world.update(start.x, start.z, 99);
   g.cars = [player.car.v, ...traffic.list.map((e) => e.v)];
   view.x = start.x;
@@ -179,12 +184,39 @@ function toMenu() {
   newWorld();
   g.state = 'menu';
   view.reset(true);
-  ui.menu(saved.best);
+  openMenu();
+}
+
+function openMenu() {
+  g.state = 'menu';
+  garage.money();
+  ui.menu(saved);
+}
+
+const garage = new Garage(saved, {
+  keep,
+  sound: (name) => sound.play(name),
+  close: () => {
+    if (g.state === 'garage') player.reset(world.start(), save.choice(saved));
+    openMenu();
+  },
+  present(choice, locked, figure) {
+    player.reset(world.start(), choice);
+    player.present(locked, figure);
+  },
+});
+
+function openGarage() {
+  if (g.state === 'over') toMenu(); // aus der letzten Runde zurück ins Startbild
+  g.state = 'garage';
+  for (const e of [...traffic.list]) if (e.role === 'verkehr') traffic.remove(e); // niemand fährt durchs Schaufenster
+  ui.show('garage');
+  garage.open('autos');
 }
 
 function startRide() {
   const level = clamp(Number(params.get('stufe')) || 1, 1, LEVELS.length) - 1;
-  Object.assign(g, { state: 'ride', points: LEVELS[level].from, level, time: 0, slow: 1, stop: 0, overFor: 0, reason: '' });
+  Object.assign(g, { state: 'ride', points: LEVELS[level].from, level, from: level, time: 0, slow: 1, stop: 0, overFor: 0, reason: '' });
   g.best('stufe', level + 1);
   ui.ride(level);
 }
@@ -199,11 +231,11 @@ function endRide(reason) {
   const points = Math.floor(g.points), record = !testRun && points > saved.best;
   Object.assign(g, { state: 'over', reason, overFor: 0 });
   player.lift = 0;
-  if (!testRun) {
-    saved.rounds++;
-    if (record) saved.best = points;
-    save.store(saved);
-  }
+  const money = Math.floor(g.round.money) + Math.floor((points - LEVELS[g.from].from) / MONEY.points), done = save.addRound(saved, g.round.stats);
+  saved.rounds++;
+  saved.money += money;
+  if (record) saved.best = points;
+  keep();
   if (reason === 'schrott') {
     player.explode(g);
     g.slow = 0.35;
@@ -212,7 +244,8 @@ function endRide(reason) {
     if (reason === 'ausgeknockt') player.me.dazed = 1e9;
     sound.play('ende');
   }
-  ui.over({ reason, points, best: saved.best, record, level: g.level, destroyed: g.round.destroyed, money: Math.floor(g.round.money) });
+  ui.over({ reason, points, best: saved.best, record, level: g.level, destroyed: g.round.destroyed, money, done });
+  garage.money();
 }
 
 function pause() {
@@ -230,16 +263,32 @@ function resume() {
 
 let doorAsked = false;
 input.onTap = () => {
-  if (g.state === 'menu') startRide();
+  if (g.state === 'menu' && ui.page === 'menu') startRide();
   else if (g.state === 'over' && g.overFor > 1.1) restart();
 };
-input.onKey = (code) => {
+input.onKey = (code, e) => {
+  if (e.target.closest?.('button, input') && ['Enter', 'Space', 'Tab'].includes(code)) return; // der Knopf reagiert selbst
+  if (e.target.closest?.('input') || code === 'Tab') return;
+  if (code === 'Escape' && ui.page !== 'fahrt' && g.state !== 'ride' && g.state !== 'pause') return ui.onBack();
+  if (g.state === 'garage') {
+    if (code === 'ArrowLeft' || code === 'KeyA') garage.browse(-1);
+    if (code === 'ArrowRight' || code === 'KeyD') garage.browse(1);
+    if (code === 'Enter') garage.act();
+    return;
+  }
   if (code === 'KeyP' || code === 'Escape') return g.state === 'pause' ? resume() : pause();
   if (g.state === 'pause') return void ((code === 'Enter' || code === 'Space') && resume());
   if (code === 'KeyE') return void (doorAsked = g.state === 'ride');
   input.onTap();
 };
 ui.onDoor = () => (doorAsked = g.state === 'ride');
+ui.onBack = () => (g.state === 'over' ? toMenu() : garage.hooks.close());
+ui.onGarage = openGarage;
+ui.onMissions = () => {
+  if (g.state === 'over') toMenu();
+  ui.show('missionen');
+  garage.missions();
+};
 ui.onPause = pause;
 ui.onResume = resume;
 ui.onRestart = restart;
@@ -332,6 +381,7 @@ function step(dt, steering) {
   if (g.state === 'menu' || g.state === 'garage') {
     // Der Motor läuft schon warm
     const v = player.car.v, back = v.type.length / 2 + 0.2;
+    if (g.state === 'garage') player.turn(dt);
     if (g.state === 'menu' && Math.random() < dt * 5) effects.smoke(v.x - Math.sin(v.h) * back + 0.4, 0.45, v.z - Math.cos(v.h) * back, -Math.sin(v.h) * 6, -Math.cos(v.h) * 6);
   } else if (g.state === 'over') {
     g.overFor += dt / g.slow;
@@ -365,7 +415,7 @@ function step(dt, steering) {
     enemies.step(g, dt);
     attacks.step(dt);
   }
-  traffic.step(g, dt);
+  if (g.state !== 'garage') traffic.step(g, dt);
   people.step(g, dt);
   pickups.step(g, dt);
   listCars();
@@ -433,7 +483,7 @@ requestAnimationFrame((now) => {
 if (testRun) {
   // Nur für Tests: Runden ohne Bild durchrechnen. bot(g, Zeit) liefert { steer, brake, door }
   window.rowdy = Object.assign(g, {
-    input, ui, startRide, restart, step,
+    input, ui, garage, saved, startRide, restart, step,
     simulate(seconds, bot) {
       const n = Math.round(seconds / STEP);
       for (let i = 0; i < n && g.state === 'ride'; i++) {

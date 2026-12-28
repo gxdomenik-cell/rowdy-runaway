@@ -18,13 +18,14 @@ export class Ui {
     this.shown = {};
     this.floats = [];
     this.project = () => ({ x: 0, y: 0 });
-    this.onPause = this.onResume = this.onRestart = this.onResize = this.onDoor = () => {};
+    this.onPause = this.onResume = this.onRestart = this.onResize = this.onDoor = this.onBack = this.onGarage = this.onMissions = () => {};
     $('pause').addEventListener('click', () => this.onPause());
     $('weiter').addEventListener('click', () => this.onResume());
     $('neu').addEventListener('click', () => {
       this.pause(false);
       this.onRestart();
     });
+    for (const b of document.querySelectorAll('[data-geh]')) b.addEventListener('click', () => this[b.dataset.geh]());
     // Sofort beim Aufsetzen des Fingers, nicht erst beim Loslassen
     $('tuer').addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -56,16 +57,18 @@ export class Ui {
   }
 
   show(state) {
-    this.stage.dataset.zustand = state;
+    this.page = this.stage.dataset.zustand = state;
   }
 
   ready() {
     $('los').textContent = 'Tippen zum Losfahren';
   }
 
-  menu(best) {
+  menu({ best, rounds }) {
     this.show('menu');
+    this.stage.classList.remove('zufuss');
     $('rekord').textContent = best ? `Dein Rekord: ${best}` : '';
+    $('hilfe').hidden = rounds > 5; // wer schon ein paar Runden gefahren ist, kennt die Steuerung
   }
 
   ride(level) {
@@ -81,7 +84,7 @@ export class Ui {
     this.show(on ? 'pause' : 'fahrt');
   }
 
-  over({ reason, points, best, record, level, destroyed, money }) {
+  over({ reason, points, best, record, level, destroyed, money, done }) {
     const [title, text] = REASON[reason];
     $('ende-titel').textContent = title;
     $('ende-text').textContent = text;
@@ -91,6 +94,7 @@ export class Ui {
     $('ende-stufe').textContent = level + 1;
     $('ende-zerlegt').textContent = destroyed;
     $('ende-geld').textContent = `+${money}`;
+    $('ende-mission').textContent = done.length ? `Mission geschafft: ${done[0].text}${done.length > 1 ? ` und ${done.length - 1} weitere` : ''}` : '';
     this.show('ende');
   }
 

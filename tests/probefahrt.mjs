@@ -24,7 +24,9 @@ async function phone(name, width, height, query) {
   page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
   await page.goto(url + query);
   await page.waitForFunction(() => document.getElementById('los').textContent.startsWith('Tippen'));
-  await page.waitForTimeout(500);
+  // Ohne Schatten läuft das Rechnen ohne Grafikchip viel schneller
+  if (!shots && query) await page.evaluate('rowdy.view.shadows = false; rowdy.ui.measure()');
+  await page.waitForTimeout(300);
   const cdp = await context.newCDPSession(page);
   const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
   const shot = (n) => shots && page.screenshot({ path: `${shots}/${name}-${n}.png` });
@@ -230,6 +232,47 @@ async function driving() {
   check(errors.length === 0, 'Fahren: keine Fehlermeldungen', errors.join(' | '));
 }
 
+/** Garage, Missionen und Spielstand */
+async function collecting() {
+  const { page, errors, get } = await phone('sammeln', 667, 325, '?seed=3&geld=500');
+  const tap = (sel) => get(`document.querySelector('${sel}').click()`), fits = (sel) => get(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(), p = document.querySelector('#g-tafel').getBoundingClientRect(); return r.bottom <= p.bottom && r.right <= p.right; })()`);
+  await tap('[data-geh=onGarage]');
+  check(await get('rowdy.state') === 'garage', 'Garage öffnet sich');
+  check(await fits('#g-los'), 'Garage passt auch auf kleine Handys');
+  await tap('.ausbau');
+  await tap('.farbe:nth-child(3)');
+  await get('for (let i = 0; i < 6; i++) rowdy.garage.browse(1)'); // Dünenfloh, 340
+  await page.waitForTimeout(300);
+  await tap('#g-los');
+  const s = await get('rowdy.saved');
+  check(s.money === 120 && s.cars.join() === 'knubbel,duenenfloh' && s.upgrades.knubbel.motor === 1 && s.paint.knubbel, 'kaufen, verbessern, lackieren', `${s.money} Münzen übrig`);
+  await get('rowdy.garage.browse(1)');
+  await tap('#g-los');
+  check(await get('rowdy.saved.money') === 120, 'ohne Geld kein Kauf');
+  await get('rowdy.garage.browse(-1)');
+  await tap('#g-los');
+  await tap('#start');
+  await get('rowdy.startRide()');
+  check(await get('rowdy.player.car.kind') === 'duenenfloh', 'das gewählte Auto fährt mit');
+  // Zählen, belohnen, freischalten
+  const m = await get(`import('./src/save.js').then((q) => { const s = q.fresh(); const a = q.addRound(s, { km: 6, stufe: 3, schwimmzeit: 61 }).map((m) => m.id), b = q.addRound(s, { km: 5, stufe: 2 }).map((m) => m.id);
+    const c = q.claimable(s); const ok = c.map((m) => q.claim(s, m)).every(Boolean), twice = c.some((m) => q.claim(s, m)); return { a, b, ok, twice, s }; })`);
+  check(m.a.join() === 'schwimmer' && m.b.join() === 'fahrer1' && m.s.stats.stufe === 3, 'Missionen zählen über Runden', JSON.stringify(m.s.stats));
+  check(m.ok && !m.twice && m.s.money === 40 && m.s.cars.includes('badewanne'), 'Belohnung gibt es genau einmal, Badewanne wird freigeschaltet');
+  check(await get("localStorage.getItem('rowdy-runaway-save') === null"), 'Testrunden werden nicht gespeichert');
+  // Alter Spielstand aus Version 1 bleibt erhalten
+  await get(`localStorage.setItem('rowdy-runaway-save', '{"version":1,"best":321,"rounds":4}')`);
+  await page.goto(url);
+  await page.waitForFunction(() => document.getElementById('los').textContent.startsWith('Tippen'));
+  check(await get("document.getElementById('rekord').textContent") === 'Dein Rekord: 321', 'alter Rekord bleibt erhalten');
+  check(await get('window.rowdy === undefined'), 'ohne Testparameter gibt es keinen Testzugang');
+  await tap('[data-geh=onGarage]');
+  await tap('#g-los');
+  const now = await get("JSON.parse(localStorage.getItem('rowdy-runaway-save'))");
+  check(now.version === 2 && now.best === 321 && now.rounds === 4 && now.cars.join() === 'knubbel', 'alter Spielstand wird umgewandelt');
+  check(errors.length === 0, 'Sammeln: keine Fehlermeldungen', errors.join(' | '));
+}
+
 // Zum Eingrenzen: node tests/probefahrt.mjs [Adresse] [Bilder] quer,welt
 const only = process.argv[4]?.split(',');
 const run = (name, job) => (only && !only.includes(name) ? null : job().catch((e) => check(false, name, e.message.split('\n')[0])));
@@ -240,6 +283,7 @@ await Promise.all([
   run('jagd', hunt),
   run('fuss', onFoot),
   run('fahren', driving),
+  run('sammeln', collecting),
 ]);
 await browser.close();
 console.log(failed ? `\n${failed} Prüfungen fehlgeschlagen` : '\nAlles in Ordnung');

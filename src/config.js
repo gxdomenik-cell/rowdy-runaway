@@ -1,6 +1,6 @@
 // Alle Zahlen zum Einstellen. Längen in Metern, Zeiten in Sekunden, Tempo in Metern pro Sekunde.
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 
 export const WORLD = {
   tile: 64,            // Kantenlänge einer Kachel
